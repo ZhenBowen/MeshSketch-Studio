@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from PySide6.QtGui import QImage, QPainter
 
 from meshsketch_studio.canvas.renderer import DocumentRenderer
@@ -39,6 +41,10 @@ def test_png_size_from_mm_at_dpi_a33(tmp_path: Path, qapp) -> None:
     assert result.width_px == 1200
     image = QImage(str(target))
     assert (image.width(), image.height()) == (1200, 600)
+    from PIL import Image
+
+    with Image.open(target) as pil_image:
+        assert pil_image.info["dpi"][0] == pytest.approx(300, abs=0.01)
 
 
 def test_svg_is_vector_with_mm_size(tmp_path: Path, qapp) -> None:

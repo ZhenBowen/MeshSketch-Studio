@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.0] - 2026-12-05
+
+First complete release. Consolidates the workspace shell, structured square/rect
+meshes, geometry with nine anchors, selection and permanent highlights, style
+brush, snap/align tools, named selection sets, object groups, annotations with
+attachment, five export families (PNG/JPG/TIFF, SVG, PDF, CSV, DXF), searchable
+settings, zh/en switching, autosave/recovery, rulers, navigator, and command
+palette. PyInstaller onedir package verified.
+
+### Tests
+
+- 95 automated tests passing; A01–A45 acceptance matrix in `docs/ACCEPTANCE.md`
+  with remaining PARTIAL items documented honestly.
+
 ## [0.9.0] - 2026-12-05
 
 ### Added

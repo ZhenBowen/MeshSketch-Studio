@@ -126,6 +126,17 @@ def _save_raster(image: QImage, path: Path, fmt: str, dpi: int) -> list[str]:
     warnings: list[str] = []
     if fmt == "png":
         ok = image.save(str(path), "PNG")
+        if ok:
+            # Qt does not embed a pHYs chunk; Pillow adds the DPI metadata so
+            # the physical size survives a round-trip through other tools.
+            try:
+                from PIL import Image
+
+                with Image.open(path) as pil_image:
+                    pil_image.load()
+                    pil_image.save(path, "PNG", dpi=(dpi, dpi))
+            except Exception:
+                warnings.append("Could not embed DPI metadata in PNG")
     else:
         # Pillow gives us reliable JPEG/TIFF writers and embeds the DPI.
         try:

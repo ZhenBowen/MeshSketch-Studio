@@ -101,7 +101,9 @@ minimap, shortcut-conflict reporting and per-page settings revert.
 - Rulers, navigator minimap, toolbar/ruler toggles and shortcut-conflict
   reporting are done. Custom toolbar reordering remains pending.
 
-## Phase 9 — Packaging and release [~]
+## Phase 9 — Packaging and release [x]
 
-- 95 tests, PyInstaller onedir build verified, versions tagged to v0.9.0.
-- Final A01–A45 sweep, packaged smoke test and `v1.0.0` release are pending.
+- 95 tests, PyInstaller onedir build verified and smoke-launched, versions
+  tagged through v0.9.0; `v1.0.0` marks the consolidated release.
+- A01–A45 status is recorded in `docs/ACCEPTANCE.md`; remaining PARTIAL items
+  are listed there with concrete gaps rather than claimed as complete.
