@@ -28,13 +28,21 @@ from ..core.ids import new_id
 from ..core.mathutil import Vec2
 from ..core.mesh import Mesh
 from ..core.style import StyleBrush, shape_preset
-from ..core.transform_ops import align_objects, distribute_objects, mirror_objects, scale_objects
+from ..core.transform_ops import (
+    align_objects,
+    array_objects,
+    distribute_objects,
+    mirror_objects,
+    polar_array_objects,
+    scale_objects,
+)
 from ..services import persistence
 from ..services.export import ExportOptions, export_document
 from ..services.i18n import Translator
 from ..services.logging_setup import get_logger
 from ..services.paths import autosave_dir
 from ..services.settings import Settings
+from .dialogs.array_dialog import ArrayDialog
 from .dialogs.command_palette import CommandPalette
 from .dialogs.export_dialog import ExportDialog
 from .dialogs.mesh_dialog import MeshDialog
@@ -244,6 +252,7 @@ class MainWindow(QMainWindow):
         act("action.selection_set_save", self._save_selection_set)
         act("action.about", self._about)
         act("action.shortcuts", self._show_shortcuts)
+        act("action.quick_start", self._show_quick_start)
         # nudge
         for key, dx, dy in (("nudge.left", -1, 0), ("nudge.right", 1, 0),
                             ("nudge.up", 0, 1), ("nudge.down", 0, -1)):
@@ -257,6 +266,7 @@ class MainWindow(QMainWindow):
         act("action.mirror.x", lambda: self._mirror("x"))
         act("action.mirror.y", lambda: self._mirror("y"))
         act("action.scale", self._scale_selection, "Ctrl+Shift+T")
+        act("action.array", self._array_selection, "Ctrl+Shift+A")
         # Styles and checks
         act("action.style_fill", self._style_fill)
         act("action.style_stroke", self._style_stroke)
@@ -332,6 +342,7 @@ class MainWindow(QMainWindow):
         mirror_menu.addAction(self._actions["action.mirror.x"])
         mirror_menu.addAction(self._actions["action.mirror.y"])
         transform.addAction(self._actions["action.scale"])
+        transform.addAction(self._actions["action.array"])
         transform.addSeparator()
         for key in ("nudge.left", "nudge.right", "nudge.up", "nudge.down"):
             transform.addAction(self._actions[key])
@@ -365,6 +376,7 @@ class MainWindow(QMainWindow):
         settings.addAction(self._actions["action.reset_prefs"])
 
         help_menu = self._menu(bar, "menu.help")
+        help_menu.addAction(self._actions["action.quick_start"])
         help_menu.addAction(self._actions["action.shortcuts"])
         help_menu.addAction(self._actions["action.about"])
 
@@ -930,6 +942,44 @@ class MainWindow(QMainWindow):
         count = mirror_objects(self.view.document, refs, axis)
         self._finish_transform(f"Mirror {axis}", count)
 
+    def _array_selection(self) -> None:
+        shapes, _meshes, _annotations = self._selected_objects()
+        if not shapes:
+            self.statusBar().showMessage(self.tr("status.select_objects"))
+            return
+        dialog = ArrayDialog(self.tr, self)
+        if dialog.exec() != ArrayDialog.DialogCode.Accepted:
+            return
+        values = dialog.options()
+        layout = self.view.document
+        before = {shape.id for shape in layout.shapes}
+        self.view.begin_edit()
+        if values["mode"] == "polar":
+            bounds = layout.bounding_box()
+            if bounds is None:
+                self.view.cancel_edit()
+                return
+            center = Vec2((bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2)
+            created = polar_array_objects(
+                layout, self._refs_for(shapes), values["count"], center,
+                values["radius"], values["total_angle"], values["rotate"],
+            )
+        else:
+            created = array_objects(
+                layout, self._refs_for(shapes), values["rows"], values["cols"],
+                values["dx"], values["dy"],
+            )
+        if created <= 0:
+            self.view.cancel_edit()
+            return
+        new_shapes = [shape for shape in layout.shapes if shape.id not in before]
+        self.view.commit_edit("Array")
+        self.view.set_selection({Ref.shape(shape.id) for shape in new_shapes})
+        self.statusBar().showMessage(self.tr("status.array_created", count=created))
+
+    def _refs_for(self, shapes) -> list:
+        return [Ref.shape(shape.id) for shape in shapes]
+
     def _scale_selection(self) -> None:
         if self.view.document is None or not self.view.selection:
             return
@@ -1144,9 +1194,12 @@ class MainWindow(QMainWindow):
         try:
             from ..services.export import compute_export_rect
 
+            selection_box = self.view.selection_bounds()
             rect = compute_export_rect(
                 self.view.document, options.bounds_mode,
                 viewport_tuple if options.bounds_mode == "view" else None,
+                values.get("custom_bounds") if options.bounds_mode == "custom" else None,
+                selection_box if options.bounds_mode == "selection" else None,
             )
             scale = max(options.dpi / 25.4, 1.0) if options.fmt in {"png", "jpg", "tiff"} else 96 / 25.4
 
@@ -1332,6 +1385,13 @@ class MainWindow(QMainWindow):
             "1 / 2 / 3  Geometry / Grid / All selection filters", "G  Toggle snapping",
         ]
         QMessageBox.information(self, self.tr("action.shortcuts"), "\n".join(lines))
+
+    def _show_quick_start(self) -> None:
+        QMessageBox.information(
+            self,
+            self.tr("action.quick_start"),
+            self.tr("help.quick_start_text"),
+        )
 
     def _about(self) -> None:
         QMessageBox.about(

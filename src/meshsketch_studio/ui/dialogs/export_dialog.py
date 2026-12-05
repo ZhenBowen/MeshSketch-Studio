@@ -84,7 +84,18 @@ class ExportDialog(QDialog):
         self.bounds_combo.addItem("Drawing bounds", "drawing")
         self.bounds_combo.addItem("Current view", "view")
         self.bounds_combo.addItem("Selection", "selection")
+        self.bounds_combo.addItem("Custom crop", "custom")
         form.addRow("Extent", self.bounds_combo)
+
+        self.custom_spins: list[QDoubleSpinBox] = []
+        self.custom_rows: list[int] = []
+        for label, value in (("x0 (mm)", 0.0), ("y0 (mm)", 0.0), ("x1 (mm)", 100.0), ("y1 (mm)", 100.0)):
+            spin = QDoubleSpinBox(self)
+            spin.setRange(-1e7, 1e7)
+            spin.setDecimals(3)
+            spin.setValue(value)
+            self.custom_spins.append(spin)
+            form.addRow(label, spin)
 
         self.margin_spin = QDoubleSpinBox(self)
         self.margin_spin.setRange(0.0, 1000.0)
@@ -105,6 +116,7 @@ class ExportDialog(QDialog):
         root.addWidget(buttons)
 
         self.format_combo.currentIndexChanged.connect(self._format_changed)
+        self.bounds_combo.currentIndexChanged.connect(self._format_changed)
         self._format_changed()
 
     def _apply_preset(self, *_args) -> None:
@@ -122,6 +134,9 @@ class ExportDialog(QDialog):
         self.dpi_spin.setEnabled(not vector and fmt != "csv")
         self.transparent_check.setEnabled(fmt == "png")
         self.bounds_combo.setEnabled(fmt not in ("csv", "dxf"))
+        custom_enabled = self.bounds_combo.currentData() == "custom"
+        for spin in getattr(self, "custom_spins", []):
+            spin.setEnabled(custom_enabled)
         self.margin_spin.setEnabled(fmt not in ("csv", "dxf"))
         if fmt in ("csv", "dxf"):
             self.note.setText("This format exports the whole drawing and ignores DPI/extent settings.")
@@ -147,6 +162,12 @@ class ExportDialog(QDialog):
             "transparent": self.transparent_check.isChecked(),
             "bounds": self.bounds_combo.currentData(),
             "margin": self.margin_spin.value(),
+            "custom_bounds": (
+                self.custom_spins[0].value(),
+                self.custom_spins[1].value(),
+                self.custom_spins[2].value(),
+                self.custom_spins[3].value(),
+            ),
         }
 
     def accept(self) -> None:  # noqa: D401 - Qt override

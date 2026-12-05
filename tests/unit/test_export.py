@@ -106,3 +106,18 @@ def test_dxf_has_eof(tmp_path: Path) -> None:
     target = tmp_path / "out.dxf"
     export_document(layout, ExportOptions(fmt="dxf", path=str(target)), _paint_factory(layout, 1))
     assert target.read_text(encoding="utf-8").rstrip().endswith("EOF")
+
+
+def test_custom_export_bounds(tmp_path: Path) -> None:
+    layout = _layout()
+    rect = compute_export_rect(
+        layout, "custom", custom=(10.0, 20.0, 110.0, 70.0), margin_mm=0.0
+    )
+    assert (rect.x(), rect.y(), rect.width(), rect.height()) == (10.0, 20.0, 100.0, 50.0)
+    result = export_document(
+        layout,
+        ExportOptions(fmt="png", path=tmp_path / "crop.png", dpi=150, bounds_mode="custom",
+                      custom_bounds=(10.0, 20.0, 110.0, 70.0)),
+        _paint_factory(layout, 150 / 25.4),
+    )
+    assert (result.width_px, result.height_px) == (591, 295)

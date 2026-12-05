@@ -32,7 +32,7 @@ covered; **PENDING** not implemented yet.
 | A22 UI-07 | PARTIAL | Six layer flags implemented; independent export/visibility behaviour covered by unit flags, not GUI test. |
 | A23 STYLE-01 | PARTIAL | Fill/stroke/width and style brush; vertex coordinate labels are not shown. |
 | A24 SNAP-01 | PASS | Object/node/corner snapping, 8 px threshold, configurable angle snap. |
-| A25 SNAP-02/TR-02 | PARTIAL | Align/distribute implemented; rectangular/circular arrays are pending. |
+| A25 SNAP-02/TR-02 | PASS | Align/distribute plus rectangular and circular arrays (`test_rectangular_array_creates_offsets`, `test_polar_array_places_and_rotates_copies`). |
 | A26 CHECK-01/SEL-05 | PARTIAL | Overlap and out-of-plate checks; overlap counts use AABB, not exact positive-area intersection. |
 | A27 ANN-01/02 | PARTIAL | Text/arrow/dimension/numbering/magnifier implemented; annotations are not attached to moving components. |
 | A28 CFG-01/02 | PASS | Bilingual instant retranslation, independent UI font setting; annotation font has its own default. |
@@ -42,14 +42,14 @@ covered; **PENDING** not implemented yet.
 | A32 HIST-01 | PASS | Push/undo/redo/mark-saved tests; camera and selection are outside history. |
 | A33 EXP-01/02 | PASS | 101.6 mm @300 DPI → 1200 px, transparent PNG alpha test. |
 | A34 EXP-01/02 | PASS | Vector PDF/SVG (PDF header test, SVG mm size); export excludes selection/handles. |
-| A35 EXP-02 | PARTIAL | Drawing/view/selection extents and margin; custom crop and content toggles are not exposed in the dialog. |
+| A35 EXP-02 | PASS | Drawing/view/selection extents, margin and custom crop (x0,y0,x1,y1) in the dialog; `test_custom_export_bounds`. |
 | A36 EXP-01 | PASS | JPG/TIFF/CSV/DXF round-trip tests, CSV topology, DXF EOF; unsupported DXF entities are skipped with a warning list. |
 | A37 MESH-06 | PASS | Local refinement test (2×2/3×3, non-conformal marking, reset) plus properties buttons. |
 | A38 NFR-02 | PASS | 1 000 000-cell mesh creation < 1 s; 300×300 render test < 3 s; no per-element `QGraphicsItem`. |
 | A39 SAFE | PASS | JSON settings only, no registry, no environment mutation, no network calls in the application. |
 | A40 GIT | PASS | Each milestone committed and pushed to the requested repository with tags v0.1.0–v0.4.0. |
 | A41 PACK | PASS | PyInstaller onedir build succeeded; packaged EXE launched for 8 s under `QT_QPA_PLATFORM=offscreen`. |
-| A42 HELP | PARTIAL | Shortcut help and command palette; onboarding/tour and an in-app example library entry are pending. |
+| A42 HELP | PARTIAL | Quick-start help, shortcut help and command palette; an interactive tour and in-app example library remain pending. |
 | A43 UI-05/VIEW-03 | PARTIAL | Menus/toolbar/status toggles; custom toolbar order, navigator map and rulers are pending. |
 | A44 CFG-03 | PARTIAL | Reset all preferences works; per-page reset and settings import/export are pending. |
 | A45 REGRESSION | PASS | `75 passed` with the full suite; no test was deleted to hide a failure. |
@@ -58,7 +58,7 @@ covered; **PENDING** not implemented yet.
 
 ```
 <python-3.11> -m pytest -q
-75 passed in 0.83s
+79 passed in 0.89s
 ```
 
 Packaging verification:

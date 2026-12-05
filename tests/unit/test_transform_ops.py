@@ -100,3 +100,36 @@ def test_align_moves_whole_mesh_and_leaves_elements_alone():
     assert align_objects(layout, refs, "left") == 1
     assert mesh.bounding_box_world()[0] == pytest.approx(0)
     assert mesh.topology_revision == 0
+
+
+def test_rectangular_array_creates_offsets():
+    from meshsketch_studio.core.transform_ops import array_objects
+
+    layout = Layout()
+    shape = Shape.from_world_rect(Vec2(0, 0), Vec2(10, 10))
+    layout.add_shape(shape)
+    created = array_objects(layout, [Ref.shape(shape.id)], rows=2, cols=3, dx=50, dy=30)
+    assert created == 5
+    assert len(layout.shapes) == 6
+    base = shape.pos
+    positions = sorted((round(s.pos.x - base.x, 3), round(s.pos.y - base.y, 3)) for s in layout.shapes)
+    assert positions == [(0, 0), (0, 30), (50, 0), (50, 30), (100, 0), (100, 30)]
+
+
+def test_polar_array_places_and_rotates_copies():
+    from meshsketch_studio.core.transform_ops import polar_array_objects
+
+    layout = Layout()
+    shape = Shape.from_world_rect(Vec2(0, 0), Vec2(10, 10))
+    layout.add_shape(shape)
+    center = shape.pos
+    created = polar_array_objects(
+        layout, [Ref.shape(shape.id)], count=4, center=center, radius=50, total_angle=360
+    )
+    assert created == 3
+    points = sorted(
+        (round(s.pos.x - center.x, 3), round(s.pos.y - center.y, 3)) for s in layout.shapes
+    )
+    assert points == [(-50.0, 0.0), (0.0, -50.0), (0.0, 0.0), (0.0, 50.0)]
+    rotations = sorted(round(s.rotation % 360, 3) for s in layout.shapes)
+    assert rotations == [0.0, 90.0, 180.0, 270.0]

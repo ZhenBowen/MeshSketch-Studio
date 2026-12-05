@@ -222,3 +222,51 @@ def scale_objects(layout: Layout, refs: list[Ref] | set[Ref], factor: float,
         shape.pos = updated.pos
         shape.rotation = updated.rotation
     return len(shapes)
+
+
+def array_objects(layout: Layout, refs: list[Ref] | set[Ref], rows: int, cols: int,
+                  dx: float, dy: float) -> int:
+    """Create a rectangular array of selected shapes (source stays in place)."""
+    rows = max(1, int(rows))
+    cols = max(1, int(cols))
+    entries = selected_objects(layout, refs)
+    sources = [e.obj for e in entries if e.kind == "shape"]
+    created = 0
+    for shape in sources:
+        for row in range(rows):
+            for col in range(cols):
+                if row == 0 and col == 0:
+                    continue
+                clone = shape.clone()
+                clone.pos = Vec2(shape.pos.x + col * dx, shape.pos.y + row * dy)
+                layout.add_shape(clone)
+                created += 1
+    return created
+
+
+def polar_array_objects(layout: Layout, refs: list[Ref] | set[Ref], count: int,
+                        center: Vec2, radius: float, total_angle: float = 360.0,
+                        rotate_items: bool = True) -> int:
+    """Create a circular array of selected shapes around ``center``."""
+    import math
+
+    count = max(2, int(count))
+    entries = selected_objects(layout, refs)
+    sources = [e.obj for e in entries if e.kind == "shape"]
+    if not sources:
+        return 0
+    step = math.radians(total_angle) / count
+    created = 0
+    for index in range(1, count):
+        for shape in sources:
+            base = math.atan2(shape.pos.y - center.y, shape.pos.x - center.x)
+            angle = base + step * index
+            target = Vec2(center.x + radius * math.cos(angle), center.y + radius * math.sin(angle))
+            clone = shape.clone()
+            delta = target - clone.pos
+            clone.translate(delta.x, delta.y)
+            if rotate_items:
+                clone.rotate_by(math.degrees(step) * index)
+            layout.add_shape(clone)
+            created += 1
+    return created

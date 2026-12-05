@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.0] - 2026-12-05
+
+### Added
+
+- Rectangular and circular array tools (Ctrl+Shift+A) with live options dialog.
+- Custom crop bounds (x0/y0/x1/y1) in the export dialog; selection extent now
+  uses the real selection bounds.
+- Quick-start help page.
+
+### Changed
+
+- Test suite grown to 79 tests; acceptance matrix A25/A35 move to PASS.
+
 ## [0.5.0] - 2026-12-05
 
 ### Added
