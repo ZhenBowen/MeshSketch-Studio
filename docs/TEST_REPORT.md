@@ -7,7 +7,7 @@ Platform: Windows, offscreen Qt platform for automated GUI tests
 ## Result
 
 ```
-79 passed
+85 passed
 ```
 
 Command:
@@ -21,17 +21,17 @@ Command:
 | Area | Tests | Evidence |
 | --- | --- | --- |
 | Math utilities | 4 | Vec2, rotation, distances, polygon helpers, circle sampling, snapping |
-| Structured mesh | 12 | A09 counts 300/336/635, count change 30×10→341/640, square invariant, rect mode A10, plate solving, refinement-safe hit test |
-| Geometry entities | 7 | A08 anchor change, rotation about custom centre, circle hit, polygon area/centroid, round-trip, clone IDs |
-| Document / IO / undo | 7 | A11 opaque shape vs grid node, selectable/visible flags, undo/redo, capacity, save-load round-trip, invalid JSON, autosave pruning |
-| Export | 4 | A33 PNG 101.6×50.8 mm @300 DPI → 1200×600, SVG mm size, CSV tables, DXF entities |
-| GUI main window | 10 | dock areas, add/delete/undo, Y-up transform, language switch |
+| Structured mesh | 12 | A09 counts 300/336/635, count change 30×10→341/640, square invariant, rect mode A10, plate solving, refinement-safe hit test, triangles |
+| Geometry entities | 8 | A08 anchor change, A15 rotation, circle hit, polygon area/centroid, round-trip, clone IDs |
+| Document / IO / undo | 9 | A11 opaque shape vs grid node, selectable/visible flags, undo/redo, capacity, save-load round-trip, invalid JSON, autosave pruning, annotations/sets |
+| Groups | 4 | group/untangle, selection expansion, dangling membership cleanup, project round-trip |
+| Export | 9 | A33 PNG size/DPI, transparency, SVG mm size, PDF header, JPG/TIFF, CSV tables, DXF entities |
+| GUI main window | 12 | dock areas, add/delete/undo, Y-up transform, language switch, align/scale, array, group/ungroup, presets, autosave restore |
 | GUI canvas | 6 | create rect, move + undo, rubber band, grid hover through shape, resize handle, all annotation kinds |
-| GUI workspace | 2 | workspace presets hide/show chrome, named selection sets restore selection |
-| GUI view mapping / performance | 2 | Y-up world round-trip, 300×300 render under 3 s |
-| Transform / expressions | 10 | align/distribute/mirror/scale, AST expression evaluator |
+| GUI dialogs | 4 | settings categories/search, command-palette favourites, export presets |
+| View mapping / performance | 2 | Y-up world round-trip, 300×300 render under 3 s |
+| Transform / expressions | 12 | align/distribute/mirror/scale, rectangular/polar arrays, AST expression evaluator |
 | Checks | 3 | measurement, overlap and out-of-plate checks |
-| Dialogs | 4 | settings categories/search, command-palette favourites, export presets |
 
 ## Manual checks
 

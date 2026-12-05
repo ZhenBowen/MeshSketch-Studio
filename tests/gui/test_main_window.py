@@ -212,3 +212,29 @@ def test_array_action_creates_copies(window, monkeypatch):
     window._array_selection()
     assert len(window.view.document.shapes) == 6
     assert len(window.view.selection) == 5
+
+
+def test_group_and_ungroup_actions(window):
+    from meshsketch_studio.core.document import Ref
+    from meshsketch_studio.core.entities import Shape
+    from meshsketch_studio.core.mathutil import Vec2
+
+    a = Shape.from_world_rect(Vec2(0, 0), Vec2(20, 20))
+    b = Shape.from_world_rect(Vec2(40, 0), Vec2(60, 20))
+    window.view.document.add_shape(a)
+    window.view.document.add_shape(b)
+    window.view.set_selection({Ref.shape(a.id), Ref.shape(b.id)})
+    window._group_selection()
+
+    layout = window.view.document
+    assert len(layout.groups) == 1
+    group = layout.groups[0]
+    assert a.group_id == b.group_id == group.id
+    assert set(window.view.selection) == {Ref.shape(a.id), Ref.shape(b.id)}
+
+    window.view.set_selection({Ref.shape(a.id)})
+    assert set(window.view.selection) == {Ref.shape(a.id), Ref.shape(b.id)}
+
+    window._ungroup_selection()
+    assert a.group_id == "" and b.group_id == ""
+    assert layout.groups == []

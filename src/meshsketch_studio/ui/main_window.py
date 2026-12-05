@@ -267,6 +267,8 @@ class MainWindow(QMainWindow):
         act("action.mirror.y", lambda: self._mirror("y"))
         act("action.scale", self._scale_selection, "Ctrl+Shift+T")
         act("action.array", self._array_selection, "Ctrl+Shift+A")
+        act("action.group", self._group_selection, "Ctrl+G")
+        act("action.ungroup", self._ungroup_selection, "Ctrl+Shift+U")
         # Styles and checks
         act("action.style_fill", self._style_fill)
         act("action.style_stroke", self._style_stroke)
@@ -343,6 +345,9 @@ class MainWindow(QMainWindow):
         mirror_menu.addAction(self._actions["action.mirror.y"])
         transform.addAction(self._actions["action.scale"])
         transform.addAction(self._actions["action.array"])
+        transform.addSeparator()
+        transform.addAction(self._actions["action.group"])
+        transform.addAction(self._actions["action.ungroup"])
         transform.addSeparator()
         for key in ("nudge.left", "nudge.right", "nudge.up", "nudge.down"):
             transform.addAction(self._actions[key])
@@ -910,6 +915,38 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(self.tr("status.transformed", count=count), 3000)
         else:
             self.view.cancel_edit()
+
+    def _group_selection(self) -> None:
+        if self.view.document is None:
+            return
+        refs = self._object_refs()
+        if len(refs) < 2:
+            self.statusBar().showMessage(self.tr("status.need_two_objects"), 3000)
+            return
+        self.view.begin_edit()
+        group = self.view.document.group_objects(self.tr("group.default_name"), refs)
+        self.view.commit_edit("Group objects")
+        self.view.set_selection(self.view.document.members_of(group.id))
+        self._refresh_all()
+        self.statusBar().showMessage(
+            self.tr("status.grouped", count=len(self.view.selection)), 3000
+        )
+
+    def _ungroup_selection(self) -> None:
+        if self.view.document is None:
+            return
+        refs = self._object_refs()
+        if not refs:
+            return
+        self.view.begin_edit()
+        count = self.view.document.ungroup_refs(refs)
+        if count:
+            self.view.commit_edit("Ungroup objects")
+            self._refresh_all()
+            self.statusBar().showMessage(self.tr("status.ungrouped"), 3000)
+        else:
+            self.view.cancel_edit()
+            self.statusBar().showMessage(self.tr("status.not_grouped"), 3000)
 
     def _align(self, mode: str) -> None:
         if self.view.document is None:

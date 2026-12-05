@@ -169,16 +169,21 @@ class CanvasView(QGraphicsView):
         return self.renderer.state.hover
 
     def set_selection(self, refs: Iterable[Ref]) -> None:
-        self.renderer.state.selection = set(refs)
+        items = list(refs)
+        if self.document is not None:
+            items = self.document.expand_refs(items)
+        self.renderer.state.selection = set(items)
         self.selectionChanged.emit()
         self.viewport().update()
 
     def toggle_selection(self, ref: Ref) -> None:
         selection = set(self.renderer.state.selection)
-        if ref in selection:
-            selection.discard(ref)
+        added = self.document.expand_refs([ref]) if self.document is not None else [ref]
+        if added and all(item in selection for item in added):
+            for item in added:
+                selection.discard(item)
         else:
-            selection.add(ref)
+            selection.update(added)
         self.renderer.state.selection = selection
         self.selectionChanged.emit()
         self.viewport().update()

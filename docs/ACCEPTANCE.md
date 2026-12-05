@@ -23,7 +23,7 @@ covered; **PENDING** not implemented yet.
 | A13 GEO-01 | PASS | All shape tools registered, Esc cancels; automated creation test covers rect, manual checks cover the rest. |
 | A14 GEO-02 | PASS | Nine anchors, keep-world-position switch, A14 position assertions. |
 | A15 TR-01 | PASS | `test_rotation_about_bottom_left_anchor_a15` reproduces (100,100)→(100,140)/(80,100). |
-| A16 TR-01/02 | PARTIAL | Move/rotate/copy/paste/duplicate with new IDs; object groups are not implemented. |
+| A16 TR-01/02 | PASS | Move/rotate/copy/paste/duplicate with new IDs; Ctrl+G groups shapes/meshes, selecting one member expands to the whole group, Ctrl+Shift+U ungroups, membership survives save/load (`test_group_assigns_members_and_expands_selection`, `test_group_and_ungroup_actions`, `test_group_survives_project_roundtrip`). |
 | A17 TR-02 | PARTIAL | Non-uniform scale is avoided for meshes (cells stay square); an explicit rejection dialog is not shown. |
 | A18 SEL-01 | PASS | Geometry/Grid filter groups with shortcuts and toolbar state. |
 | A19 SEL-02 | PASS | Opaque shape does not block grid-node hit (`test_opaque_shape_does_not_block_grid_hit`). |

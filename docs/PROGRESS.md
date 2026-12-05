@@ -8,7 +8,8 @@ v0.2.0 added annotations/presets, v0.3.0 added transform operations,
 expressions and triangular split display, and v0.4.0 added the searchable
 preferences centre, command favourites, mesh style editing and export presets;
 v0.5.0 adds refinement controls, packaging verification and the A01–A45
-acceptance matrix.
+acceptance matrix; v0.6.0 added arrays/custom crop; v0.7.0 added reference
+clamping and vertex labels; v0.8.0 adds object groups.
 
 ## Phase 0 — Environment and skeleton [x]
 
@@ -61,6 +62,7 @@ acceptance matrix.
 - Hover/selected/permanent highlight are separate renderer states with colours.
 - Rubber band with Shift add, Alt cycle, 6 px tolerance.
 - Named selection sets: **[x]** save/restore/delete from the Selection menu.
+- Object groups: **[x]** Ctrl+G / Ctrl+Shift+U, group selection expands on click.
 
 ## Phase 5 — Style, snap, layers, annotation [~]
 

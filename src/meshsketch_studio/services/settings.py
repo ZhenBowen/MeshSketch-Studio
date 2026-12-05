@@ -91,6 +91,9 @@ DEFAULT_SHORTCUTS: dict[str, str] = {
     "snap.toggle": "Alt+S",
     "mesh.regenerate": "Ctrl+Shift+M",
     "selection.coverage": "Ctrl+Shift+C",
+    "transform.group": "Ctrl+G",
+    "transform.ungroup": "Ctrl+Shift+U",
+    "transform.array": "Ctrl+Shift+A",
 }
 
 

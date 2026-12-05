@@ -256,6 +256,29 @@ class SelectionSet:
         )
 
 
+@dataclass
+class Group:
+    """A named editing group.
+
+    Membership lives on the objects themselves via ``group_id`` so existing
+    entity serialisation keeps working; this table only stores the name.
+    """
+
+    id: str = field(default_factory=lambda: new_id("gr_"))
+    name: str = "Group"
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "name": self.name}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Group":
+        return cls(
+            id=str(data.get("id") or new_id("gr_")),
+            name=str(data.get("name", "Group")),
+        )
+
+
+
 # ---------------------------------------------------------------------------
 # Layout
 # ---------------------------------------------------------------------------
@@ -289,6 +312,7 @@ class Layout:
     layers: list[Layer] = field(default_factory=list)
     highlights: list[HighlightGroup] = field(default_factory=list)
     selection_sets: list[SelectionSet] = field(default_factory=list)
+    groups: list[Group] = field(default_factory=list)
     camera: Camera = field(default_factory=Camera)
     description: str = ""
 
@@ -334,6 +358,7 @@ class Layout:
         names.update(l.name for l in self.layers)
         names.update(h.name for h in self.highlights)
         names.update(s.name for s in self.selection_sets)
+        names.update(g.name for g in self.groups)
         return names
 
     def unique_name(self, base: str) -> str:
@@ -357,6 +382,75 @@ class Layout:
         self.annotations.append(annotation)
         return annotation
 
+    # -- groups -------------------------------------------------------
+    def group(self, group_id: str) -> Group | None:
+        return next((g for g in self.groups if g.id == group_id), None)
+
+    def _object_by_ref(self, ref: Ref) -> Mesh | Shape | None:
+        if ref.kind == "shape":
+            return self.shape(ref.shape_id)
+        if ref.kind == "mesh":
+            return self.mesh(ref.mesh_id)
+        return None
+
+    def group_objects(self, name: str, refs: Iterable[Ref]) -> Group:
+        """Bind every shape/mesh in *refs* to a new named group."""
+        members: list[Mesh | Shape] = []
+        seen: set[Ref] = set()
+        for ref in refs:
+            if ref in seen:
+                continue
+            seen.add(ref)
+            obj = self._object_by_ref(ref)
+            if obj is not None and obj not in members:
+                members.append(obj)
+        if not members:
+            raise ValueError("group_objects requires at least one shape or mesh")
+        group = Group(name=self.unique_name(name))
+        self.groups.append(group)
+        for obj in members:
+            obj.group_id = group.id
+        return group
+
+    def members_of(self, group_id: str) -> list[Ref]:
+        refs: list[Ref] = []
+        for mesh in self.meshes:
+            if mesh.group_id == group_id:
+                refs.append(Ref.mesh(mesh.id))
+        for shape in self.shapes:
+            if shape.group_id == group_id:
+                refs.append(Ref.shape(shape.id))
+        return refs
+
+    def expand_refs(self, refs: Iterable[Ref]) -> list[Ref]:
+        """Expand shape/mesh references to their complete groups."""
+        result: list[Ref] = []
+        seen: set[Ref] = set()
+        for ref in refs:
+            obj = self._object_by_ref(ref)
+            expanded = [ref]
+            if obj is not None and obj.group_id:
+                expanded = self.members_of(obj.group_id) or [ref]
+            for item in expanded:
+                if item not in seen:
+                    seen.add(item)
+                    result.append(item)
+        return result
+
+    def ungroup_refs(self, refs: Iterable[Ref]) -> int:
+        """Detach grouped objects in *refs*; drop groups that become empty."""
+        group_ids: set[str] = set()
+        for ref in refs:
+            obj = self._object_by_ref(ref)
+            if obj is not None and obj.group_id:
+                group_ids.add(obj.group_id)
+                obj.group_id = ""
+        if group_ids:
+            for gid in group_ids:
+                if not self.members_of(gid):
+                    self.groups = [g for g in self.groups if g.id != gid]
+        return len(group_ids)
+
     def remove_refs(self, refs: Iterable[Ref]) -> None:
         mesh_ids: set[str] = set()
         shape_ids: set[str] = set()
@@ -377,6 +471,13 @@ class Layout:
         self.meshes = [m for m in self.meshes if m.id not in whole_mesh]
         self.shapes = [s for s in self.shapes if s.id not in shape_ids]
         self.annotations = [a for a in self.annotations if a.id not in annotation_ids]
+        live_groups = {g.id for g in self.groups}
+        for obj in [*self.meshes, *self.shapes]:
+            if obj.group_id and obj.group_id not in live_groups:
+                obj.group_id = ""
+        for gid in {g.id for g in self.groups}:
+            if not self.members_of(gid):
+                self.groups = [g for g in self.groups if g.id != gid]
         # Cell deletion removes the parent cells by collapsing them from the grid?
         # Deleting individual cells would break the structured grid invariant, so
         # a cell deletion request is ignored here (callers should warn instead).
@@ -800,6 +901,7 @@ class Layout:
             "layers": [l.to_dict() for l in self.layers],
             "highlights": [h.to_dict() for h in self.highlights],
             "selection_sets": [s.to_dict() for s in self.selection_sets],
+            "groups": [g.to_dict() for g in self.groups],
             "camera": self.camera.to_dict(),
         }
 
@@ -813,6 +915,7 @@ class Layout:
         layout.layers = [Layer.from_dict(item) for item in data.get("layers", [])]
         layout.highlights = [HighlightGroup.from_dict(item) for item in data.get("highlights", [])]
         layout.selection_sets = [SelectionSet.from_dict(item) for item in data.get("selection_sets", [])]
+        layout.groups = [Group.from_dict(item) for item in data.get("groups", [])]
         layout.camera = Camera.from_dict(data.get("camera"))
         if not layout.layers:
             layout.layers = [Layer(name="Default", order=0)]
@@ -837,6 +940,10 @@ class Layout:
         for obj in [*self.meshes, *self.shapes, *self.annotations]:
             if obj.layer_id not in layer_ids:
                 errors.append(f"{obj.name}: unknown layer")
+        group_ids = {g.id for g in self.groups}
+        for obj in [*self.meshes, *self.shapes]:
+            if obj.group_id and obj.group_id not in group_ids:
+                errors.append(f"{obj.name}: unknown group")
         for mesh in self.meshes:
             if mesh.mode == "square" and abs(mesh.dx - mesh.dy) > 1e-6:
                 errors.append(f"{mesh.name}: square mesh has dx != dy")

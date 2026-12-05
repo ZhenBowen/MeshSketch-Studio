@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0] - 2026-12-05
+
+### Added
+
+- Object groups (`Ctrl+G` / `Ctrl+Shift+U`): group shapes and meshes, click any
+  member to select the whole group and transform it as one unit. Membership is
+  stored per object, survives save/load, and empty groups are removed when their
+  last member is deleted.
+
+### Tests
+
+- Test suite grown to 85 tests; acceptance A16 moves to PASS.
+
 ## [0.7.0] - 2026-12-05
 
 ### Added
