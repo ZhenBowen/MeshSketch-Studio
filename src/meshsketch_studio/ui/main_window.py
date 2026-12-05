@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__
-from ..core.document import Layout, Project, Ref
+from ..core.document import Layout, Project, Ref, SelectionSet
 from ..core.entities import Shape
 from ..core.ids import new_id
 from ..core.mathutil import Vec2
@@ -230,7 +230,14 @@ class MainWindow(QMainWindow):
         act("action.quick_search", self._command_palette, "Ctrl+K")
         act("action.new_layout", self._new_layout)
         act("action.add_text", self._add_text_annotation)
+        for kind in ("text", "arrow", "dimension", "numbering", "magnifier"):
+            act(f"action.annotation.{kind}",
+                lambda _c=False, k=kind: self.view.tools.set_annotation_tool(k))
         act("action.reset_prefs", self._reset_preferences)
+        for preset in ("comsol", "full", "mesh", "research", "canvas", "dual"):
+            act(f"action.preset.{preset}",
+                lambda _c=False, name=preset: self._apply_preset(name))
+        act("action.selection_set_save", self._save_selection_set)
         act("action.about", self._about)
         act("action.shortcuts", self._show_shortcuts)
         # nudge
@@ -272,6 +279,9 @@ class MainWindow(QMainWindow):
         selection = self._menu(bar, "menu.selection")
         for key in ("action.select_all", "action.deselect", "action.delete"):
             selection.addAction(self._actions[key])
+        selection.addSeparator()
+        selection.addAction(self._actions["action.selection_set_save"])
+        self._selection_sets_menu = selection.addMenu(self.tr("menu.selection_sets"))
 
         transform = self._menu(bar, "menu.transform")
         for key in ("tool.select", "tool.resize", "tool.rotate"):
@@ -282,6 +292,9 @@ class MainWindow(QMainWindow):
 
         annotation = self._menu(bar, "menu.annotation")
         annotation.addAction(self._actions["action.add_text"])
+        annotation.addSeparator()
+        for kind in ("text", "arrow", "dimension", "numbering", "magnifier"):
+            annotation.addAction(self._actions[f"action.annotation.{kind}"])
 
         view = self._menu(bar, "menu.view")
         for key in ("action.zoom_in", "action.zoom_out", "action.fit", "action.zoom_selection"):
@@ -292,6 +305,9 @@ class MainWindow(QMainWindow):
         view.addSeparator()
         view.addAction(self._actions["action.canvas_only"])
         view.addAction(self._actions["action.reset_layout"])
+        self._presets_menu = view.addMenu(self.tr("menu.presets"))
+        for preset in ("comsol", "full", "mesh", "research", "canvas", "dual"):
+            self._presets_menu.addAction(self._actions[f"action.preset.{preset}"])
         self._layouts_menu = view.addMenu(self.tr("menu.layouts"))
         view.addAction(self._actions["action.new_layout"])
 
@@ -356,6 +372,10 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(self._title_text())
         for key, menu in self._menus.items():
             menu.setTitle(tr(key))
+        if getattr(self, "_presets_menu", None) is not None:
+            self._presets_menu.setTitle(tr("menu.presets"))
+        if getattr(self, "_selection_sets_menu", None) is not None:
+            self._selection_sets_menu.setTitle(tr("menu.selection_sets"))
         for key, action in self._actions.items():
             action.setText(tr(key))
         for dock in (self.project_panel, self.layers_panel, self.properties_panel):
@@ -364,6 +384,7 @@ class MainWindow(QMainWindow):
         self.layers_panel.setWindowTitle(tr("panel.layers"))
         self.properties_panel.setWindowTitle(tr("panel.properties"))
         self._rebuild_layouts_menu()
+        self._rebuild_selection_sets_menu()
         self._update_objects_label()
 
     def _open_settings(self) -> None:
@@ -866,6 +887,84 @@ class MainWindow(QMainWindow):
         self.project_panel.setWindowTitle(self.tr("panel.project"))
         self.layers_panel.setWindowTitle(self.tr("panel.layers"))
         self.properties_panel.setWindowTitle(self.tr("panel.properties"))
+
+    def _apply_preset(self, name: str) -> None:
+        """Apply a built-in workspace preset (UI-04)."""
+        presets = {
+            "comsol": (True, True, True, "right"),
+            "full": (True, True, True, "right"),
+            "mesh": (True, False, True, "right"),
+            "research": (True, False, True, "right"),
+            "canvas": (False, False, False, "right"),
+            "dual": (True, True, True, "float"),
+        }
+        project, layers, properties, where = presets.get(name, presets["full"])
+        for dock in (self.project_panel, self.layers_panel, self.properties_panel):
+            dock.setFloating(False)
+            dock.setVisible(True)
+        self.project_panel.setVisible(project)
+        self.layers_panel.setVisible(layers)
+        self.properties_panel.setVisible(properties)
+        if project:
+            self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.project_panel)
+            if layers:
+                self.splitDockWidget(self.project_panel, self.layers_panel,
+                                     Qt.Orientation.Vertical)
+        if properties and where == "right":
+            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.properties_panel)
+        elif properties:
+            self.properties_panel.setFloating(True)
+            screens = QApplication.screens()
+            if len(screens) > 1:
+                self.properties_panel.move(screens[1].availableGeometry().topLeft()
+                                           + QPoint(60, 60))
+        self._canvas_only = name == "canvas"
+        chrome = not self._canvas_only
+        self.menuBar().setVisible(chrome)
+        self._toolbar.setVisible(chrome)
+        self.statusBar().setVisible(chrome)
+
+    def _save_selection_set(self) -> None:
+        refs = sorted(self.view.selection, key=lambda r: (r.kind, r.mesh_id, r.shape_id,
+                                                          r.annotation_id, r.i, r.j))
+        if not refs:
+            self.view.statusMessage.emit(self.tr("No selection"))
+            return
+        name, ok = QInputDialog.getText(self, self.tr("action.selection_set_save"),
+                                        self.tr("Selection set name"))
+        if not ok or not name.strip():
+            return
+        layout = self.view.document
+        self.view.begin_edit()
+        layout.selection_sets = [s for s in layout.selection_sets if s.name != name.strip()]
+        layout.selection_sets.append(SelectionSet(name=name.strip(), refs=refs))
+        self.view.commit_edit(self.tr("Save selection set"))
+        self._rebuild_selection_sets_menu()
+
+    def _apply_selection_set(self, selection_set: SelectionSet) -> None:
+        self.view.set_selection(selection_set.refs)
+        self.view.zoom_to_selection()
+
+    def _delete_selection_set(self, selection_set: SelectionSet) -> None:
+        layout = self.view.document
+        self.view.begin_edit()
+        layout.selection_sets = [s for s in layout.selection_sets if s.id != selection_set.id]
+        self.view.commit_edit(self.tr("Delete selection set"))
+        self._rebuild_selection_sets_menu()
+
+    def _rebuild_selection_sets_menu(self) -> None:
+        menu = self._selection_sets_menu
+        menu.clear()
+        layout = self.view.document
+        for selection_set in layout.selection_sets:
+            action = menu.addAction(selection_set.name)
+            action.triggered.connect(
+                lambda _c=False, s=selection_set: self._apply_selection_set(s))
+        menu.addSeparator()
+        delete = menu.addAction(self.tr("action.selection_set_delete"))
+        delete.triggered.connect(
+            lambda: self._delete_selection_set(layout.selection_sets[-1])
+            if layout.selection_sets else None)
 
     def _restore_workspace(self) -> None:
         state = self.settings.get("layout.state_b64", "")

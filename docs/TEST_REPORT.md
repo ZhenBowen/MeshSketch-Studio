@@ -7,7 +7,7 @@ Platform: Windows, offscreen Qt platform for automated GUI tests
 ## Result
 
 ```
-39 passed
+43 passed
 ```
 
 Command:
@@ -26,7 +26,8 @@ Command:
 | Document / IO / undo | 7 | A11 opaque shape vs grid node, selectable/visible flags, undo/redo, capacity, save-load round-trip, invalid JSON, autosave pruning |
 | Export | 4 | A33 PNG 101.6×50.8 mm @300 DPI → 1200×600, SVG mm size, CSV tables, DXF entities |
 | GUI main window | 4 | dock areas, add/delete/undo, Y-up transform, language switch |
-| GUI canvas | 4 | create rect, move + undo, rubber band, grid hover through shape |
+| GUI canvas | 6 | create rect, move + undo, rubber band, grid hover through shape, resize handle, all annotation kinds |
+| GUI workspace | 2 | workspace presets hide/show chrome, named selection sets restore selection |
 
 ## Manual checks
 

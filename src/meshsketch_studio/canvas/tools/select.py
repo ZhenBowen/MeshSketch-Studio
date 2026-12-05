@@ -82,6 +82,23 @@ class SelectTool(CanvasTool):
         return target.x - self._start.x, target.y - self._start.y
 
     # -- events -------------------------------------------------------
+    def _begin_handle_drag(self, point: Vec2, tolerance: float) -> bool:
+        """Turn a press on a selection handle into resize/rotate."""
+        bounds = self.view.selection_bounds()
+        if bounds is None or not any(r.kind == "shape" for r in self.view.selection):
+            return False
+        from .transform import handle_points
+
+        for name, handle in handle_points(bounds).items():
+            if (handle - point).length <= tolerance * 1.6:
+                tool_name = "rotate" if name == "rot" else "resize"
+                self.view.tools.set_tool(tool_name)
+                tool = self.view.tools.active_tool
+                if tool is not None:
+                    tool.mouse_press(point, None)
+                return True
+        return False
+
     def mouse_press(self, point: Vec2, event: QMouseEvent) -> None:
         document = self.document
         if document is None:
@@ -93,6 +110,8 @@ class SelectTool(CanvasTool):
         self._pending_mesh = None
         self._pending_hits: list[Ref] = []
         tolerance = self.view.pick_tolerance()
+        if self._begin_handle_drag(point, tolerance):
+            return
         hits = document.hit_test_all(point, tolerance, self.filters())
         self._hits = hits
 

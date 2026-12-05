@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtGui import QKeyEvent, QMouseEvent
 
 from ...core.mathutil import Vec2
+from .annotate import AnnotationTool
 from .base import CanvasTool
 from .create import CreateShapeTool
 from .select import SelectTool
@@ -39,9 +40,14 @@ class ToolManager:
             self.register(CreateShapeTool(self.view, name))
         self.register(ResizeTool(self.view))
         self.register(RotateTool(self.view))
+        for kind in ("text", "arrow", "dimension", "numbering", "magnifier"):
+            self.register(AnnotationTool(self.view, kind))
 
     def register(self, tool: CanvasTool) -> None:
         self.tools[tool.name] = tool
+
+    def set_annotation_tool(self, kind: str) -> None:
+        self.set_tool(f"annotate_{kind}")
 
     def set_tool(self, name: str) -> None:
         tool = self.tools.get(name)

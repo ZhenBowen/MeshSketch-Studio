@@ -62,3 +62,25 @@ def test_language_switch(window) -> None:
     window.translator.set_language("en")
     window.retranslate()
     assert "File" in window.menuBar().actions()[0].text()
+
+
+def test_workspace_presets(window) -> None:
+    window._apply_preset("canvas")
+    assert not window.menuBar().isVisible()
+    assert not window.project_panel.isVisible()
+    window._apply_preset("full")
+    assert window.menuBar().isVisible()
+    assert window.properties_panel.isVisible()
+
+
+def test_named_selection_set(window) -> None:
+    from meshsketch_studio.core.document import SelectionSet
+
+    window._add_mesh(Mesh(nx=5, ny=5, dx=20.0, dy=20.0))
+    layout = window.view.document
+    stored = SelectionSet(name="Cells", refs=list(window.view.selection))
+    layout.selection_sets.append(stored)
+    window._rebuild_selection_sets_menu()
+    window.view.clear_selection()
+    window._apply_selection_set(stored)
+    assert window.view.selection

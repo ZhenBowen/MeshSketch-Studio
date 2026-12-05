@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.2.0] - 2026-12-05
+
+### Added
+
+- Annotation tools for text, arrow, dimension, numbering and magnifier objects,
+  with live previews and properties editing.
+- Resize/rotate handles reachable directly from the select tool.
+- Workspace presets (COMSOL, full, mesh focus, publication, canvas-only, dual
+  screen) and named selection sets with save/restore/delete.
+- Bilingual user guides, sanitized requirements copy and PyInstaller spec.
+
+### Changed
+
+- Version bumped to 0.2.0; pytest summary no longer suppressed.
+- Annotation tools are registered under unique names so each kind is selectable.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

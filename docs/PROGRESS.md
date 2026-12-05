@@ -23,7 +23,7 @@ Milestone v0.1.0 covers phases 0–2 (environment, architecture, canvas, mesh).
   menus are present.
 - UI-06/07: project tree, layers with six independent flags.
 - UI-08: dynamic properties panel for mesh/shape/annotation.
-- UI-04 workspace presets: **[ ]** (only default/restore currently).
+- UI-04 workspace presets: **[x]** COMSOL/full/mesh/research/canvas/dual, plus layout save/restore.
 
 ## Phase 2 — Canvas and structured mesh [x]
 
@@ -44,8 +44,8 @@ Milestone v0.1.0 covers phases 0–2 (environment, architecture, canvas, mesh).
 - Drag creation, multi-click polyline/polygon, three-click arc, precise fields
   through properties, anchor and rotation math.
 - GEO-02 nine-point anchors with keep-world-position behaviour.
-- Transform: move, rotate around arbitrary centre, scale via resize handles,
-  duplicate/copy/cut/paste with fresh IDs.
+- Transform: **[x]** move, rotate around arbitrary centre, scale via resize handles
+  (select-tool handle press switches tool), duplicate/copy/cut/paste with fresh IDs.
 
 ## Phase 4 — Selection and highlight [x]
 
@@ -53,7 +53,7 @@ Milestone v0.1.0 covers phases 0–2 (environment, architecture, canvas, mesh).
 - Opaque shape never blocks grid hit testing (A11 test).
 - Hover/selected/permanent highlight are separate renderer states with colours.
 - Rubber band with Shift add, Alt cycle, 6 px tolerance.
-- Named selection sets: model supports them; UI is **[ ]**.
+- Named selection sets: **[x]** save/restore/delete from the Selection menu.
 
 ## Phase 5 — Style, snap, layers, annotation [~]
 
@@ -61,8 +61,8 @@ Milestone v0.1.0 covers phases 0–2 (environment, architecture, canvas, mesh).
 - Snap to nodes/anchors/vertices, grid snap, 15° angle snap, alignment guides in
   the snap engine; visual guide drawing is basic.
 - Layers support six independent flags.
-- Annotations: text, arrow, dimension, numbering and magnifier are rendered;
-  editing UI covers text and arrows; remaining dialogs are **[ ]**.
+- Annotations: **[x]** all five kinds are created from the canvas (text/numbering
+  click; arrow/dimension/magnifier drag) and edited in the properties panel.
 - Measurement/overlap checks **[ ]**.
 
 ## Phase 6 — Settings, i18n, project IO [x]

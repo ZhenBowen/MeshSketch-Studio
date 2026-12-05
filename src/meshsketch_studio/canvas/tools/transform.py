@@ -128,6 +128,7 @@ class ResizeTool(CanvasTool):
         self.view.commit_edit("Resize")
         self._box = self.view.selection_bounds()
         self.view.viewport().update()
+        self.view.tools.set_tool("select")
 
     def cancel(self) -> bool:
         if self._handle is not None:
@@ -218,6 +219,7 @@ class RotateTool(CanvasTool):
             return
         self._active = False
         self.view.commit_edit("Rotate")
+        self.view.tools.set_tool("select")
 
     def cancel(self) -> bool:
         was = self._active

@@ -74,6 +74,7 @@ class CanvasView(QGraphicsView):
         self._pan_moved = False
         self._rubber_band: QRectF | None = None
         self._preview = None
+        self._snap_guides: list = []
         self._last_mouse = Vec2()
         self._context_menu_callback = None
         self._zoom_min = 0.002
@@ -240,6 +241,7 @@ class CanvasView(QGraphicsView):
                 snap_to_grid=bool(self.settings.get("snap_to_grid", False)),
                 snap_to_objects=bool(self.settings.get("snap_to_objects", True)),
             )
+            self._snap_guides = list(result.guides)
             return result.point
         except Exception:
             return point
@@ -507,6 +509,13 @@ class CanvasView(QGraphicsView):
             painter.drawLine(QPointF(rect.left(), 0), QPointF(rect.right(), 0))
 
     def drawForeground(self, painter: QPainter, rect: QRectF) -> None:  # noqa: N802
+        if self._snap_guides:
+            pen = QPen(qcolor(self.theme.get("snap", "#00A0A0"), 0.85))
+            pen.setWidthF(1.0 / max(self.pixels_per_mm, 1e-9))
+            pen.setStyle(Qt.PenStyle.DashLine)
+            painter.setPen(pen)
+            for guide in self._snap_guides:
+                painter.drawLine(QPointF(guide.a.x, guide.a.y), QPointF(guide.b.x, guide.b.y))
         if self._rubber_band is not None:
             pen = QPen(qcolor(self.theme.get("selection", "#2F80ED"), 0.9))
             pen.setWidthF(1.2 / self.pixels_per_mm)

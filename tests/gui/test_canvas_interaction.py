@@ -105,3 +105,38 @@ def test_hover_does_not_require_shape_fill_click(view) -> None:
     view.settings["selection_filters"] = {"grid": {"node": True}, "geo": {"object": False}}
     _send(view, "move", Vec2(100, 100))
     assert view.hover is None or view.hover.kind in ("node", "hedge", "vedge", "cell")
+
+
+def test_selection_handle_starts_resize(view) -> None:
+    view.tools.set_tool("rect")
+    _drag(view, Vec2(40, 40), Vec2(140, 100))
+    view.tools.set_tool("select")
+    from meshsketch_studio.canvas.tools.transform import handle_points
+
+    bounds = view.selection_bounds()
+    assert bounds is not None
+    handle = handle_points(bounds)["br"]
+    _send(view, "press", handle, Qt.MouseButton.LeftButton)
+    assert view.tools.active_name == "resize"
+    _send(view, "move", handle + Vec2(20, 10), Qt.MouseButton.LeftButton)
+    _send(view, "release", handle + Vec2(20, 10))
+    assert view.tools.active_name == "select"
+    box = view.document.shapes[0].bounding_box()
+    assert box[2] > 140
+    assert box[3] > 100
+
+
+def test_annotation_tools_create_objects(view) -> None:
+    view.tools.set_annotation_tool("text")
+    _send(view, "press", Vec2(30, 40), Qt.MouseButton.LeftButton)
+    assert [a.kind for a in view.document.annotations] == ["text"]
+
+    for kind in ("arrow", "dimension", "magnifier"):
+        view.tools.set_annotation_tool(kind)
+        _drag(view, Vec2(50, 50), Vec2(120, 100))
+    view.tools.set_annotation_tool("numbering")
+    _send(view, "press", Vec2(70, 70), Qt.MouseButton.LeftButton)
+
+    kinds = [a.kind for a in view.document.annotations]
+    assert kinds == ["text", "arrow", "dimension", "magnifier", "numbering"]
+    assert view.undo_stack.count == 5
