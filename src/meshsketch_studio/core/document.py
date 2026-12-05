@@ -558,6 +558,68 @@ class Layout:
             return 0 <= ref.i < mesh.nx and 0 <= ref.j < mesh.ny
         return False
 
+    def normalize_ref(self, ref: Ref) -> Ref | None:
+        """Clamp a mesh element reference to the current topology.
+
+        Shapes/annotations that vanished become ``None``; mesh indices outside
+        the current grid are clamped to the nearest valid element.  This is the
+        safe-remap policy used after mesh regeneration.
+        """
+        if ref.kind in ("shape", "annotation", "mesh"):
+            return ref if self.ref_exists(ref) else None
+        mesh = self.mesh(ref.mesh_id)
+        if mesh is None:
+            return None
+        limits = {
+            "node": (mesh.nx, mesh.ny),
+            "hedge": (mesh.nx - 1, mesh.ny),
+            "vedge": (mesh.nx, mesh.ny - 1),
+            "cell": (mesh.nx - 1, mesh.ny - 1),
+        }
+        if ref.kind not in limits:
+            return None
+        max_i, max_j = limits[ref.kind]
+        if max_i < 0 or max_j < 0:
+            return None
+        i = min(max(0, ref.i), max_i)
+        j = min(max(0, ref.j), max_j)
+        if (i, j) == (ref.i, ref.j):
+            return ref
+        return Ref(ref.kind, mesh_id=ref.mesh_id, i=i, j=j)
+
+    def prune_invalid_refs(self) -> int:
+        """Normalize every stored reference; returns the number changed."""
+        changed = 0
+        for group in self.highlights:
+            refs: list[Ref] = []
+            seen: set[Ref] = set()
+            for ref in group.refs:
+                fixed = self.normalize_ref(ref)
+                if fixed is None:
+                    changed += 1
+                    continue
+                if fixed != ref:
+                    changed += 1
+                if fixed not in seen:
+                    seen.add(fixed)
+                    refs.append(fixed)
+            group.refs = refs
+        for selection_set in self.selection_sets:
+            refs = []
+            seen = set()
+            for ref in selection_set.refs:
+                fixed = self.normalize_ref(ref)
+                if fixed is None:
+                    changed += 1
+                    continue
+                if fixed != ref:
+                    changed += 1
+                if fixed not in seen:
+                    seen.add(fixed)
+                    refs.append(fixed)
+            selection_set.refs = refs
+        return changed
+
     def hit_test_all(
         self,
         point: Vec2,

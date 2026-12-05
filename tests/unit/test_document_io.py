@@ -123,3 +123,24 @@ def test_project_roundtrip_keeps_ids_layers_annotations_and_sets(tmp_path) -> No
     assert restored["annotations"][0]["id"] == annotation.id
     assert Ref.from_dict(restored["selection_sets"][0]["refs"][0]).mesh_id == mesh.id
     assert original["layers"][0]["id"] == restored["layers"][0]["id"]
+
+
+def test_mesh_regeneration_clamps_stored_refs():
+    from meshsketch_studio.core.document import HighlightGroup, Ref, SelectionSet
+    from meshsketch_studio.core.mesh import Mesh
+
+    layout = Document()
+    mesh = Mesh(nx=10, ny=10, dx=10, dy=10)
+    layout.add_mesh(mesh)
+    stale = Ref.cell(mesh.id, 9, 9)
+    group = HighlightGroup(id="hg", name="g", refs=[stale])
+    selection = SelectionSet(id="ss", name="s", refs=[stale])
+    layout.highlights.append(group)
+    layout.selection_sets.append(selection)
+
+    mesh.set_counts(5, 5)
+    assert layout.prune_invalid_refs() >= 2
+    expected = Ref.cell(mesh.id, 4, 4)
+    assert group.refs == [expected]
+    assert selection.refs == [expected]
+    assert layout.ref_exists(expected)

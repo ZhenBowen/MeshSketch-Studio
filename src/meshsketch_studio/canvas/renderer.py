@@ -573,6 +573,30 @@ class DocumentRenderer:
             self._draw_shape_box(painter, shape)
             if self.state.show_anchors:
                 self._draw_anchor_marker(painter, shape)
+        if len(shapes) == 1 and not self.state.export_mode:
+            self._draw_vertex_labels(painter, shapes[0])
+
+    def _draw_vertex_labels(self, painter: QPainter, shape: Shape) -> None:
+        x0, y0, x1, y1 = shape.bounding_box()
+        offset = 3.0 / max(self.state.scale, 1e-9)
+        font = QFont(painter.font())
+        font.setPixelSize(max(1, round(8.0 / max(self.state.scale, 1e-9))))
+        old_font = painter.font()
+        painter.setFont(font)
+        painter.setPen(QPen(qcolor("#334155")))
+        metrics = painter.fontMetrics()
+        for x, y, align_right, above in (
+            (x0, y0, False, False),
+            (x1, y0, True, False),
+            (x0, y1, False, True),
+            (x1, y1, True, True),
+        ):
+            text = f"({x:.2f}, {y:.2f})"
+            width = metrics.horizontalAdvance(text)
+            tx = x - width if align_right else x
+            ty = y + offset if above else y - offset
+            self._text_at(painter, tx, ty, text)
+        painter.setFont(old_font)
 
     def _draw_mesh_outline(self, painter: QPainter, mesh: Mesh) -> None:
         pen = QPen(qcolor(self.state.selection_color, 0.9))

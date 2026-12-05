@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0] - 2026-12-05
+
+### Added
+
+- Selected shapes show their four bounding-corner coordinates on the canvas.
+- Mesh element references are clamped to the current topology after a mesh
+  regeneration; highlights and named selection sets are normalized too.
+
+### Changed
+
+- Test suite grown to 80 tests; acceptance matrix A12/A23 move to PASS.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added

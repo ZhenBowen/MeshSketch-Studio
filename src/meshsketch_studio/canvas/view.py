@@ -117,10 +117,12 @@ class CanvasView(QGraphicsView):
             return False
         before = self._edit_before
         self._edit_before = None
+        self.document.prune_invalid_refs()
         after = self.document.to_dict()
         if before == after:
             return False
         self.undo_stack.push(before, after, label)
+        self._prune_selection()
         self.documentChanged.emit(label)
         self.viewport().update()
         return True
@@ -197,7 +199,11 @@ class CanvasView(QGraphicsView):
         if self.document is None:
             self.renderer.state.selection = set()
             return
-        valid = {ref for ref in self.renderer.state.selection if self.document.ref_exists(ref)}
+        valid = set()
+        for ref in self.renderer.state.selection:
+            fixed = self.document.normalize_ref(ref)
+            if fixed is not None:
+                valid.add(fixed)
         if valid != self.renderer.state.selection:
             self.renderer.state.selection = valid
             self.selectionChanged.emit()
