@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "meshsketch-studio"
+version = "0.1.0"
+description = "Interactive 2D mesh & geometry editor for scientific illustrations"
+requires-python = ">=3.11"
+readme = "README.md"
+license = { text = "Proprietary - license to be chosen by the project owner" }
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+qt_api = "pyside6"

@@ -1,0 +1,93 @@
+# Progress
+
+Status legend: **[x]** implemented and covered by tests, **[~]** implemented but
+not yet fully verified or partial, **[ ]** pending.
+
+Milestone v0.1.0 covers phases 0–2 (environment, architecture, canvas, mesh).
+
+## Phase 0 — Environment and skeleton [x]
+
+- Python 3.11 interpreter recorded in `.local/python-path.txt` (git-ignored).
+- Local Git repository on `main`, remote `origin` configured.
+- Launch scripts, environment checker, dependency manifests, `.gitignore`.
+- Real nested dock window builds and runs on Windows.
+
+## Phase 1 — Workspace shell [x]
+
+- UI-01: project/layers docked left (stacked vertically), properties immediately
+  to their right, graphics canvas at the centre.
+- UI-02: docks are movable, floatable, closable and tabbable.
+- UI-03: workspace layout is saved/restored; canvas-only mode and reset-layout
+  action exist. Full “reset all preferences” panel is **[ ]**.
+- UI-05: File/Edit/Geometry/Selection/Transform/Annotation/View/Settings/Help
+  menus are present.
+- UI-06/07: project tree, layers with six independent flags.
+- UI-08: dynamic properties panel for mesh/shape/annotation.
+- UI-04 workspace presets: **[ ]** (only default/restore currently).
+
+## Phase 2 — Canvas and structured mesh [x]
+
+- VIEW-01: world mm, X right, Y up, bottom-left origin, status coordinates.
+- VIEW-02: right-drag pan, right-click menu after 4 px, wheel zoom at cursor.
+- VIEW-03: fit, zoom in/out, 100 %, zoom to selection.
+- MESH-01: explicit topology `nx*ny`, `(nx+1)(ny+1)`, shared canonical edges.
+- MESH-02: square hard invariant, rect mode independent dx/dy.
+- MESH-03: count and plate strategies in the mesh dialog.
+- MESH-04: origin/rotation/count/cell-size edits, `topology_revision`.
+- MESH-05: mesh styles (fill, line, outer border, nodes, numbering).
+- MESH-06: local refinement (2×/3×) rendered and marked; triangle split **[ ]**.
+- NFR: no per-element QGraphicsItems; 1000 × 1000 model creation is cheap.
+
+## Phase 3 — Geometry [x]
+
+- Rect/square/circle/ellipse/triangle/polygon/point/line/polyline/arc shapes.
+- Drag creation, multi-click polyline/polygon, three-click arc, precise fields
+  through properties, anchor and rotation math.
+- GEO-02 nine-point anchors with keep-world-position behaviour.
+- Transform: move, rotate around arbitrary centre, scale via resize handles,
+  duplicate/copy/cut/paste with fresh IDs.
+
+## Phase 4 — Selection and highlight [x]
+
+- Filters for geometry/grid (G cycles modes, 1/2/3), default geometry+object.
+- Opaque shape never blocks grid hit testing (A11 test).
+- Hover/selected/permanent highlight are separate renderer states with colours.
+- Rubber band with Shift add, Alt cycle, 6 px tolerance.
+- Named selection sets: model supports them; UI is **[ ]**.
+
+## Phase 5 — Style, snap, layers, annotation [~]
+
+- Per-object styles (fill, stroke colour/width, dash, markers) and mesh styles.
+- Snap to nodes/anchors/vertices, grid snap, 15° angle snap, alignment guides in
+  the snap engine; visual guide drawing is basic.
+- Layers support six independent flags.
+- Annotations: text, arrow, dimension, numbering and magnifier are rendered;
+  editing UI covers text and arrows; remaining dialogs are **[ ]**.
+- Measurement/overlap checks **[ ]**.
+
+## Phase 6 — Settings, i18n, project IO [x]
+
+- JSON settings, zh/en live switch, searchable command palette.
+- `.msketch` save/load, schema version, validation, atomic save, `.bak` backup.
+- Autosave manager with configurable interval and backup pruning.
+- General/Canvas/Files/Export settings tab; full 14-category searchable dialog
+  is **[ ]**.
+- Safe arithmetic expressions in numeric fields: **[ ]**.
+
+## Phase 7 — Export [x]
+
+- PNG/JPG/TIFF with physical size/DPI and optional transparency.
+- SVG/PDF vector export with millimetre page size.
+- CSV tables for meshes/edges/cells and shapes/annotations.
+- DXF R2000 ASCII export.
+- Export dialog with format, path, DPI, extent and margin.
+
+## Phase 8 — Extras [ ]
+
+- Performance sweep, extra presets, magnifier polish and further annotation
+  dialogs are pending.
+
+## Phase 9 — Packaging and release [~]
+
+- Tests and docs placeholders exist; PyInstaller spec/versioning and release
+  `v1.0.0` are pending.

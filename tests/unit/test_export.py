@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtGui import QImage, QPainter
+
+from meshsketch_studio.canvas.renderer import DocumentRenderer
+from meshsketch_studio.core.document import Document
+from meshsketch_studio.core.entities import Shape
+from meshsketch_studio.core.mathutil import Vec2
+from meshsketch_studio.services.export import (
+    ExportOptions,
+    compute_export_rect,
+    export_document,
+)
+
+
+def _layout(width: float = 101.6, height: float = 50.8) -> Document:
+    layout = Document()
+    layout.add_shape(Shape.from_world_rect(Vec2(0, 0), Vec2(width, height), "rect"))
+    return layout
+
+
+def _paint_factory(layout: Document, scale: float):
+    renderer = DocumentRenderer(layout)
+
+    def paint(painter: QPainter) -> None:
+        rect = compute_export_rect(layout, "drawing")
+        renderer.draw(painter, rect, scale, export_mode=True, include_selection=False)
+
+    return paint
+
+
+def test_png_size_from_mm_at_dpi_a33(tmp_path: Path, qapp) -> None:
+    layout = _layout()
+    target = tmp_path / "out.png"
+    options = ExportOptions(fmt="png", path=str(target), dpi=300, margin_mm=0.0)
+    result = export_document(layout, options, _paint_factory(layout, 300 / 25.4))
+    assert result.width_px == 1200
+    image = QImage(str(target))
+    assert (image.width(), image.height()) == (1200, 600)
+
+
+def test_svg_is_vector_with_mm_size(tmp_path: Path, qapp) -> None:
+    layout = _layout()
+    target = tmp_path / "out.svg"
+    options = ExportOptions(fmt="svg", path=str(target), dpi=300, margin_mm=0.0)
+    export_document(layout, options, _paint_factory(layout, 96 / 25.4))
+    text = target.read_text(encoding="utf-8")
+    assert "<svg" in text
+    assert "mm" in text.split("<svg", 1)[1][:400]
+    assert "101.6" in text or "101.600" in text
+
+
+def test_csv_tables(tmp_path: Path) -> None:
+    layout = _layout()
+    target = tmp_path / "out.csv"
+    export_document(layout, ExportOptions(fmt="csv", path=str(target)), _paint_factory(layout, 1))
+    text = target.read_text(encoding="utf-8-sig")
+    assert "shape,type,name" in text
+    assert "Rect" in text
+
+
+def test_dxf_entities(tmp_path: Path) -> None:
+    layout = _layout()
+    target = tmp_path / "out.dxf"
+    export_document(layout, ExportOptions(fmt="dxf", path=str(target)), _paint_factory(layout, 1))
+    text = target.read_text(encoding="utf-8")
+    assert text.startswith("0\nSECTION")
+    assert "LWPOLYLINE" in text or "LINE" in text

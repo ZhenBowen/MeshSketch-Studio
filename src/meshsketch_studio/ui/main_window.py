@@ -1,0 +1,976 @@
+"""Main application window: docks, menus, actions and document lifecycle."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from PySide6.QtCore import QPoint, QRectF, Qt, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence
+from PySide6.QtWidgets import (
+    QApplication,
+    QDockWidget,
+    QFileDialog,
+    QInputDialog,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QStatusBar,
+    QToolBar,
+)
+
+from .. import __version__
+from ..core.document import Layout, Project, Ref
+from ..core.entities import Shape
+from ..core.ids import new_id
+from ..core.mathutil import Vec2
+from ..core.mesh import Mesh
+from ..services import persistence
+from ..services.export import ExportOptions, export_document
+from ..services.i18n import Translator
+from ..services.logging_setup import get_logger
+from ..services.paths import autosave_dir
+from ..services.settings import Settings
+from .dialogs.command_palette import CommandPalette
+from .dialogs.export_dialog import ExportDialog
+from .dialogs.mesh_dialog import MeshDialog
+from .dialogs.settings_dialog import SettingsDialog
+from .panels.layers_panel import LayersPanel
+from .panels.project_panel import ProjectPanel
+from .panels.properties_panel import PropertiesPanel
+from .theme import apply_theme
+
+log = get_logger(__name__)
+FILE_FILTER = "MeshSketch project (*.msketch);;All files (*)"
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, settings: Settings, translator: Translator) -> None:
+        super().__init__()
+        self.settings = settings
+        self.translator = translator
+        self.tr = translator
+        self.project: Project | None = None
+        self.current_path: Path | None = None
+        self._saved_layout_state: bytes | None = None
+        self._canvas_only = False
+
+        self.setObjectName("MainWindow")
+        self.resize(1440, 900)
+        self.setDockNestingEnabled(True)
+        self.setDockOptions(
+            QMainWindow.DockOption.AllowNestedDocks
+            | QMainWindow.DockOption.AllowTabbedDocks
+            | QMainWindow.DockOption.AnimatedDocks
+        )
+
+        # -- canvas -----------------------------------------------------
+        from ..canvas.view import CanvasView
+
+        self.view = CanvasView(self._canvas_settings())
+        self.view.setObjectName("Canvas")
+        self.setCentralWidget(self.view)
+
+        # -- docks ------------------------------------------------------
+        self.project_panel = ProjectPanel(self.view, self.tr, self)
+        self.layers_panel = LayersPanel(self.view, self.tr, self)
+        self.properties_panel = PropertiesPanel(self.view, self.tr, self)
+        for dock in (self.project_panel, self.layers_panel, self.properties_panel):
+            dock.setAllowedAreas(Qt.DockWidgetArea.AllDockWidgetAreas)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.project_panel)
+        self.splitDockWidget(self.project_panel, self.layers_panel, Qt.Orientation.Vertical)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.properties_panel)
+        self.resizeDocks([self.project_panel, self.layers_panel], [330, 260], Qt.Orientation.Vertical)
+        self.resizeDocks([self.properties_panel], [310], Qt.Orientation.Horizontal)
+
+        # -- actions / menus -------------------------------------------
+        self._actions: dict[str, QAction] = {}
+        self._menus: dict[str, object] = {}
+        self._build_actions()
+        self._build_menus()
+        self._build_toolbar()
+        self._build_statusbar()
+
+        # -- signals ----------------------------------------------------
+        self.view.documentChanged.connect(self._on_document_changed)
+        self.view.documentReplaced.connect(self._refresh_all)
+        self.view.selectionChanged.connect(self._on_selection_changed)
+        self.view.zoomChanged.connect(self._update_zoom_label)
+        self.view.mouseWorldMoved.connect(self._update_coordinates)
+        self.view.statusMessage.connect(lambda msg: self.statusBar().showMessage(msg, 4000))
+        self.project_panel.deleteRequested.connect(self._delete_refs)
+        self.project_panel.zoomRequested.connect(self.view.zoom_to_selection)
+        self.project_panel.meshRequested.connect(lambda: self._new_mesh())
+
+        # -- autosave ----------------------------------------------------
+        self._autosave = QTimer(self)
+        self._autosave.timeout.connect(self._autosave_tick)
+        minutes = int(self.settings.get("files.autosave_minutes", 5))
+        self._autosave.setInterval(max(1, minutes) * 60_000)
+        if bool(self.settings.get("files.autosave_enabled", True)) and minutes > 0:
+            self._autosave.start()
+
+        self._apply_default_layout()
+        self._restore_workspace()
+        self._new_project()
+        self.retranslate()
+        self._update_title()
+
+    # ------------------------------------------------------------------
+    # settings helpers
+    # ------------------------------------------------------------------
+    def _canvas_settings(self) -> dict:
+        s = self.settings
+        return {
+            "background": str(s.get("canvas.background", "#F5F7FA")),
+            "grid_color": str(s.get("canvas.grid_color", "#D8DEE8")),
+            "axes_color": str(s.get("canvas.axes_color", "#A7B0BF")),
+            "show_grid": bool(s.get("canvas.show_grid", True)),
+            "grid_spacing_mm": float(s.get("canvas.grid_spacing_mm", 10.0)),
+            "selection_color": str(s.get("canvas.selection_color", "#2F80ED")),
+            "hover_color": str(s.get("canvas.hover_color", "#F2994A")),
+            "snap_enabled": bool(s.get("snap.enabled", True)),
+            "snap_threshold_px": float(s.get("snap.threshold_px", 8.0)),
+            "snap_angle_deg": float(s.get("snap.angle_deg", 15.0)),
+            "snap_to_grid": bool(s.get("snap.to_grid", False)),
+            "snap_to_objects": bool(s.get("snap.to_objects", True)),
+            "pick_tolerance_px": float(s.get("selection.pick_tolerance_px", 6.0)),
+            "undo_capacity": int(s.get("undo.capacity", 100)),
+            "selection_filters": {
+                "geo": {"object": True, "edge": True, "point": True},
+                "grid": {"node": True, "edge": True, "cell": True, "mesh": True},
+            },
+            "show_status": True,
+        }
+
+    def _save_canvas_settings(self) -> None:
+        s = self.settings
+        view = self.view
+        s.set("canvas.show_grid", bool(view.settings.get("show_grid", True)))
+        s.set("canvas.grid_spacing_mm", float(view.settings.get("grid_spacing_mm", 10.0)))
+        s.set("snap.enabled", bool(view.settings.get("snap_enabled", True)))
+        s.set("snap.threshold_px", float(view.settings.get("snap_threshold_px", 8.0)))
+        s.set("snap.angle_deg", float(view.settings.get("snap_angle_deg", 15.0)))
+        s.set("undo.capacity", int(view.settings.get("undo_capacity", 100)))
+
+    # ------------------------------------------------------------------
+    # action construction
+    # ------------------------------------------------------------------
+    def _act(self, key: str, slot=None, shortcut: str | None = None, checkable: bool = False,
+             checked: bool = False) -> QAction:
+        action = QAction(self.tr(key), self)
+        action.setObjectName(key)
+        if shortcut:
+            action.setShortcut(QKeySequence(shortcut))
+        action.setCheckable(checkable)
+        if checkable:
+            action.setChecked(checked)
+        if slot is not None:
+            action.triggered.connect(slot)
+        self._actions[key] = action
+        self.addAction(action)
+        return action
+
+    def _build_actions(self) -> None:
+        act = self._act
+        # File
+        act("action.new", self._new_project, "Ctrl+N")
+        act("action.open", self._open_project, "Ctrl+O")
+        act("action.save", self._save, "Ctrl+S")
+        act("action.save_as", self._save_as, "Ctrl+Shift+S")
+        act("action.export", self._export, "Ctrl+E")
+        act("action.exit", self.close, "Ctrl+Q")
+        # Edit
+        act("action.undo", self._undo, "Ctrl+Z")
+        act("action.redo", self._redo, "Ctrl+Y")
+        act("action.cut", self._cut, "Ctrl+X")
+        act("action.copy", self._copy, "Ctrl+C")
+        act("action.paste", self._paste, "Ctrl+V")
+        act("action.duplicate", self._duplicate, "Ctrl+D")
+        act("action.delete", self._delete_selected, "Delete")
+        act("action.select_all", self._select_all, "Ctrl+A")
+        act("action.deselect", lambda: self.view.clear_selection(), "Esc")
+        # Geometry tools
+        self._tool_group = QActionGroup(self)
+        self._tool_group.setExclusive(True)
+        tool_keys = {
+            "tool.select": "select", "tool.rect": "rect", "tool.square": "square",
+            "tool.circle": "circle", "tool.ellipse": "ellipse", "tool.line": "line",
+            "tool.arrow": "arrow", "tool.polyline": "polyline", "tool.polygon": "polygon",
+            "tool.arc": "arc", "tool.point": "point", "tool.resize": "resize",
+            "tool.rotate": "rotate",
+        }
+        self._tool_ids: dict[str, str] = {}
+        for key, tool in tool_keys.items():
+            action = act(key, lambda _checked=False, name=tool: self.view.tools.set_tool(name),
+                         None, True, tool == "select")
+            self._tool_group.addAction(action)
+            self._tool_ids[key] = tool
+        act("action.new_mesh", self._new_mesh, "Ctrl+M")
+        # Selection filters
+        self._filter_group = QActionGroup(self)
+        self._filter_group.setExclusive(True)
+        for key, mode, shortcut in (
+            ("action.filter_geometry", "geometry", "1"),
+            ("action.filter_grid", "grid", "2"),
+            ("action.filter_all", "all", "3"),
+        ):
+            action = act(key, lambda _c=False, m=mode: self._set_filter_mode(m), shortcut, True, mode == "all")
+            self._filter_group.addAction(action)
+        act("action.snap_toggle", self._toggle_snap, "Ctrl+Shift+G", True, True)
+        # View
+        act("action.zoom_in", self.view.zoom_in, "Ctrl+=")
+        act("action.zoom_out", self.view.zoom_out, "Ctrl+-")
+        act("action.fit", self.view.zoom_to_fit, "F")
+        act("action.zoom_selection", self.view.zoom_to_selection, "Ctrl+Shift+F")
+        act("action.canvas_only", self._toggle_canvas_only, "Tab")
+        act("action.reset_layout", self._apply_default_layout, "Ctrl+Shift+R")
+        # Extras
+        act("action.settings", self._open_settings, "Ctrl+,")
+        act("action.quick_search", self._command_palette, "Ctrl+K")
+        act("action.new_layout", self._new_layout)
+        act("action.add_text", self._add_text_annotation)
+        act("action.reset_prefs", self._reset_preferences)
+        act("action.about", self._about)
+        act("action.shortcuts", self._show_shortcuts)
+        # nudge
+        for key, dx, dy in (("nudge.left", -1, 0), ("nudge.right", 1, 0),
+                            ("nudge.up", 0, 1), ("nudge.down", 0, -1)):
+            self._act(key, lambda _c=False, a=dx, b=dy: self._nudge(a, b), None)
+
+    def _build_menus(self) -> None:
+        bar = self.menuBar()
+        files = self._menu(bar, "menu.file")
+        files.addAction(self._actions["action.new"])
+        files.addAction(self._actions["action.open"])
+        files.addSeparator()
+        files.addAction(self._actions["action.save"])
+        files.addAction(self._actions["action.save_as"])
+        files.addSeparator()
+        files.addAction(self._actions["action.export"])
+        files.addSeparator()
+        files.addAction(self._actions["action.exit"])
+
+        edit = self._menu(bar, "menu.edit")
+        for key in ("action.undo", "action.redo"):
+            edit.addAction(self._actions[key])
+        edit.addSeparator()
+        for key in ("action.cut", "action.copy", "action.paste", "action.duplicate", "action.delete"):
+            edit.addAction(self._actions[key])
+        edit.addSeparator()
+        edit.addAction(self._actions["action.select_all"])
+        edit.addAction(self._actions["action.deselect"])
+
+        geometry = self._menu(bar, "menu.geometry")
+        for key in ("action.new_mesh",):
+            geometry.addAction(self._actions[key])
+        geometry.addSeparator()
+        for key in ("tool.rect", "tool.square", "tool.circle", "tool.ellipse", "tool.line",
+                    "tool.arrow", "tool.polyline", "tool.polygon", "tool.arc", "tool.point"):
+            geometry.addAction(self._actions[key])
+
+        selection = self._menu(bar, "menu.selection")
+        for key in ("action.select_all", "action.deselect", "action.delete"):
+            selection.addAction(self._actions[key])
+
+        transform = self._menu(bar, "menu.transform")
+        for key in ("tool.select", "tool.resize", "tool.rotate"):
+            transform.addAction(self._actions[key])
+        transform.addSeparator()
+        for key in ("nudge.left", "nudge.right", "nudge.up", "nudge.down"):
+            transform.addAction(self._actions[key])
+
+        annotation = self._menu(bar, "menu.annotation")
+        annotation.addAction(self._actions["action.add_text"])
+
+        view = self._menu(bar, "menu.view")
+        for key in ("action.zoom_in", "action.zoom_out", "action.fit", "action.zoom_selection"):
+            view.addAction(self._actions[key])
+        view.addSeparator()
+        for dock in (self.project_panel, self.layers_panel, self.properties_panel):
+            view.addAction(dock.toggleViewAction())
+        view.addSeparator()
+        view.addAction(self._actions["action.canvas_only"])
+        view.addAction(self._actions["action.reset_layout"])
+        self._layouts_menu = view.addMenu(self.tr("menu.layouts"))
+        view.addAction(self._actions["action.new_layout"])
+
+        settings = self._menu(bar, "menu.settings")
+        settings.addAction(self._actions["action.settings"])
+        settings.addAction(self._actions["action.quick_search"])
+        settings.addSeparator()
+        settings.addAction(self._actions["action.reset_layout"])
+        settings.addAction(self._actions["action.reset_prefs"])
+
+        help_menu = self._menu(bar, "menu.help")
+        help_menu.addAction(self._actions["action.shortcuts"])
+        help_menu.addAction(self._actions["action.about"])
+
+    def _menu(self, bar, key: str):
+        menu = bar.addMenu(self.tr(key))
+        self._menus[key] = menu
+        return menu
+
+    def _build_toolbar(self) -> None:
+        toolbar = QToolBar("Main", self)
+        toolbar.setObjectName("MainToolbar")
+        toolbar.setMovable(False)
+        toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, toolbar)
+        self._toolbar = toolbar
+
+        for key in ("action.new", "action.open", "action.save"):
+            toolbar.addAction(self._actions[key])
+        toolbar.addSeparator()
+        for key in ("action.undo", "action.redo"):
+            toolbar.addAction(self._actions[key])
+        toolbar.addSeparator()
+        for key in ("tool.select", "tool.rect", "tool.circle", "tool.line", "tool.polyline"):
+            toolbar.addAction(self._actions[key])
+        toolbar.addAction(self._actions["action.new_mesh"])
+        toolbar.addSeparator()
+        for key in ("action.zoom_in", "action.zoom_out", "action.fit"):
+            toolbar.addAction(self._actions[key])
+        toolbar.addSeparator()
+        for key in ("action.snap_toggle", "action.settings"):
+            toolbar.addAction(self._actions[key])
+
+    def _build_statusbar(self) -> None:
+        bar = QStatusBar(self)
+        self.setStatusBar(bar)
+        self.coords_label = QLabel("X 0.000   Y 0.000 mm", bar)
+        self.coords_label.setMinimumWidth(220)
+        self.zoom_label = QLabel("100%", bar)
+        self.zoom_label.setMinimumWidth(80)
+        self.objects_label = QLabel("", bar)
+        self.objects_label.setMinimumWidth(220)
+        bar.addWidget(self.coords_label)
+        bar.addPermanentWidget(self.objects_label)
+        bar.addPermanentWidget(self.zoom_label)
+
+    # ------------------------------------------------------------------
+    # retranslation / theme
+    # ------------------------------------------------------------------
+    def retranslate(self) -> None:
+        tr = self.tr
+        self.setWindowTitle(self._title_text())
+        for key, menu in self._menus.items():
+            menu.setTitle(tr(key))
+        for key, action in self._actions.items():
+            action.setText(tr(key))
+        for dock in (self.project_panel, self.layers_panel, self.properties_panel):
+            dock.retranslate(tr)
+        self.project_panel.setWindowTitle(tr("panel.project"))
+        self.layers_panel.setWindowTitle(tr("panel.layers"))
+        self.properties_panel.setWindowTitle(tr("panel.properties"))
+        self._rebuild_layouts_menu()
+        self._update_objects_label()
+
+    def _open_settings(self) -> None:
+        current = {
+            "language": self.settings.get("general.language", "zh"),
+            "font": self.settings.get("general.ui_font", "Microsoft YaHei UI"),
+            "font_size": int(self.settings.get("general.font_size", 9)),
+            "confirm_delete": bool(self.settings.get("general.confirm_delete", True)),
+            "grid_step": float(self.settings.get("canvas.grid_spacing_mm", 10.0)),
+            "show_grid": bool(self.settings.get("canvas.show_grid", True)),
+            "snap_enabled": bool(self.settings.get("snap.enabled", True)),
+            "snap_threshold": float(self.settings.get("snap.threshold_px", 8.0)),
+            "snap_angle": float(self.settings.get("snap.angle_deg", 15.0)),
+            "undo_capacity": int(self.settings.get("undo.capacity", 100)),
+            "autosave_minutes": int(self.settings.get("files.autosave_minutes", 5)),
+            "autosave_backups": int(self.settings.get("files.autosave_backups", 5)),
+            "dpi": int(self.settings.get("export.dpi", 300)),
+            "transparent": bool(self.settings.get("export.transparent", False)),
+        }
+        dialog = SettingsDialog(self.tr, current, self)
+        if dialog.exec() != SettingsDialog.DialogCode.Accepted:
+            return
+        values = dialog.values()
+        language = values["language"]
+        self.settings.set("general.language", language)
+        self.settings.set("general.ui_font", values["font"])
+        self.settings.set("general.font_size", values["font_size"])
+        self.settings.set("general.confirm_delete", values["confirm_delete"])
+        self.settings.set("canvas.grid_spacing_mm", values["grid_step"])
+        self.settings.set("canvas.show_grid", values["show_grid"])
+        self.settings.set("snap.enabled", values["snap_enabled"])
+        self.settings.set("snap.threshold_px", values["snap_threshold"])
+        self.settings.set("snap.angle_deg", values["snap_angle"])
+        self.settings.set("undo.capacity", values["undo_capacity"])
+        self.settings.set("files.autosave_minutes", values["autosave_minutes"])
+        self.settings.set("files.autosave_backups", values["autosave_backups"])
+        self.settings.set("export.dpi", values["dpi"])
+        self.settings.set("export.transparent", values["transparent"])
+        self.settings.save()
+        self.translator.set_language(language)
+        apply_theme(QApplication.instance(), values["font"], values["font_size"])
+        self.view.settings.update({
+            "show_grid": values["show_grid"],
+            "grid_spacing_mm": values["grid_step"],
+            "snap_enabled": values["snap_enabled"],
+            "snap_threshold_px": values["snap_threshold"],
+            "snap_angle_deg": values["snap_angle"],
+            "undo_capacity": values["undo_capacity"],
+        })
+        self.view.apply_theme(self.view.settings)
+        self._autosave.setInterval(max(1, values["autosave_minutes"]) * 60_000)
+        if values["autosave_minutes"] > 0:
+            self._autosave.start()
+        else:
+            self._autosave.stop()
+        self.retranslate()
+        self.view.viewport().update()
+
+    def _reset_preferences(self) -> None:
+        answer = QMessageBox.question(
+            self, self.tr("action.reset_prefs"),
+            self.tr("message.reset_prefs_confirm"),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.settings.reset_all()
+        self.settings.save()
+        self.translator.set_language(str(self.settings.get("general.language", "zh")))
+        apply_theme(QApplication.instance())
+        self._apply_default_layout()
+        self.retranslate()
+
+    # ------------------------------------------------------------------
+    # document lifecycle
+    # ------------------------------------------------------------------
+    def _new_project(self) -> None:
+        if not self._maybe_save():
+            return
+        self.project = Project()
+        self.current_path = None
+        self.view.new_document(self.project.active_layout)
+        self._refresh_all()
+
+    def _new_layout(self) -> None:
+        if self.project is None:
+            return
+        layout = self.project.add_layout()
+        self._activate_layout(layout)
+
+    def _activate_layout(self, layout: Layout) -> None:
+        if self.project is None:
+            return
+        self.project.active_layout_id = layout.id
+        self.view.new_document(layout)
+        self._refresh_all()
+
+    def _rebuild_layouts_menu(self) -> None:
+        menu = getattr(self, "_layouts_menu", None)
+        if menu is None:
+            return
+        menu.clear()
+        if not self.project:
+            return
+        for layout in self.project.layouts:
+            action = menu.addAction(layout.name)
+            action.setCheckable(True)
+            action.setChecked(layout.id == self.project.active_layout_id)
+            action.triggered.connect(lambda _c=False, target=layout: self._activate_layout(target))
+
+    def _open_project(self) -> None:
+        if not self._maybe_save():
+            return
+        path, _ = QFileDialog.getOpenFileName(self, self.tr("action.open"), "", FILE_FILTER)
+        if not path:
+            return
+        try:
+            result = persistence.load_project(Path(path))
+        except Exception as exc:  # noqa: BLE001 - surface load errors to the user
+            log.exception("Unable to open project")
+            QMessageBox.critical(self, self.tr("action.open"), str(exc))
+            return
+        self.project = result.project
+        self.current_path = Path(path)
+        self.view.new_document(self.project.active_layout)
+        if result.warnings:
+            self.statusBar().showMessage("; ".join(result.warnings), 8000)
+        self._refresh_all()
+
+    def _save(self) -> None:
+        if self.project is None:
+            return
+        if self.current_path is None:
+            self._save_as()
+            return
+        try:
+            persistence.save_project(self.project, self.current_path)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Unable to save project")
+            QMessageBox.critical(self, self.tr("action.save"), str(exc))
+            return
+        self.view.mark_saved()
+        self.statusBar().showMessage(self.tr("message.saved"), 3000)
+        self._update_title()
+
+    def _save_as(self) -> None:
+        if self.project is None:
+            return
+        suggested = str(self.current_path) if self.current_path else f"{self.project.name}.msketch"
+        path, _ = QFileDialog.getSaveFileName(self, self.tr("action.save_as"), suggested, FILE_FILTER)
+        if not path:
+            return
+        if not path.lower().endswith(".msketch"):
+            path += ".msketch"
+        self.current_path = Path(path)
+        self.project.name = Path(path).stem
+        try:
+            persistence.save_project(self.project, self.current_path)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Unable to save project")
+            QMessageBox.critical(self, self.tr("action.save_as"), str(exc))
+            return
+        self.view.mark_saved()
+        self._refresh_all()
+        self.statusBar().showMessage(self.tr("message.saved"), 3000)
+
+    def _maybe_save(self) -> bool:
+        if self.project is None or not self.view.is_dirty():
+            return True
+        answer = QMessageBox.question(
+            self, self.tr("message.unsaved"),
+            self.tr("message.unsaved_question"),
+            QMessageBox.StandardButton.Save
+            | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+        )
+        if answer == QMessageBox.StandardButton.Save:
+            self._save()
+            return True
+        if answer == QMessageBox.StandardButton.Discard:
+            return True
+        return False
+
+    def _autosave_tick(self) -> None:
+        if self.project is None or not self.view.is_dirty():
+            return
+        try:
+            self._sync_layout()
+            manager = persistence.AutosaveManager(autosave_dir())
+            manager.save(self.project, str(self.current_path) if self.current_path else "untitled")
+            self.statusBar().showMessage(self.tr("message.autosaved"), 3000)
+        except Exception:  # noqa: BLE001 - autosave must never crash the app
+            log.exception("Autosave failed")
+
+    def _sync_layout(self) -> None:
+        """Keep the project's layout list pointing at the canvas document (undo swaps it)."""
+        if self.project is None or self.view.document is None:
+            return
+        current = self.view.document
+        for index, layout in enumerate(self.project.layouts):
+            if layout.id == current.id:
+                self.project.layouts[index] = current
+                self.project.active_layout_id = current.id
+                return
+        self.project.layouts.append(current)
+        self.project.active_layout_id = current.id
+
+    # ------------------------------------------------------------------
+    # edit commands
+    # ------------------------------------------------------------------
+    def _undo(self) -> None:
+        if self.view.undo():
+            self._refresh_all()
+
+    def _redo(self) -> None:
+        if self.view.redo():
+            self._refresh_all()
+
+    def _delete_selected(self) -> None:
+        if self.view.document is None or not self.view.selection:
+            return
+        refs = set(self.view.selection)
+        self._delete_refs(refs)
+
+    def _delete_refs(self, refs) -> None:
+        if self.view.document is None or not refs:
+            return
+        if bool(self.settings.get("general.confirm_delete", True)):
+            answer = QMessageBox.question(
+                self, self.tr("action.delete"), self.tr("message.confirm_delete"),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        self.view.begin_edit()
+        self.view.document.remove_refs(refs)
+        self.view.commit_edit("Delete")
+        self.view.clear_selection()
+        self.view.viewport().update()
+        self._refresh_all()
+
+    def _select_all(self) -> None:
+        if self.view.document is None:
+            return
+        from ..core.document import Ref
+
+        refs = set()
+        layout = self.view.document
+        for shape in layout.shapes:
+            refs.add(Ref.shape(shape.id))
+        for annotation in layout.annotations:
+            refs.add(Ref.annotation(annotation.id))
+        for mesh in layout.meshes:
+            refs.add(Ref.mesh(mesh.id))
+        self.view.set_selection(refs)
+
+    def _selected_objects(self) -> tuple[list[Shape], list[Mesh], list]:
+        if self.view.document is None:
+            return [], [], []
+        shapes, meshes, annotations = [], [], []
+        for ref in self.view.selection:
+            if ref.shape_id:
+                shape = self.view.document.shape(ref.shape_id)
+                if shape is not None:
+                    shapes.append(shape)
+            elif ref.mesh_id and ref.is_mesh_element and ref.kind == "mesh":
+                mesh = self.view.document.mesh(ref.mesh_id) if hasattr(self.view.document, "mesh") else None
+                if mesh is not None:
+                    meshes.append(mesh)
+            elif ref.annotation_id:
+                annotation = self.view.document.annotation(ref.annotation_id)
+                if annotation is not None:
+                    annotations.append(annotation)
+        return shapes, meshes, annotations
+
+    def _copy(self) -> None:
+        shapes, meshes, annotations = self._selected_objects()
+        if not (shapes or meshes or annotations):
+            return
+        payload = {
+            "meshes": [mesh.to_dict() for mesh in meshes],
+            "shapes": [shape.to_dict() for shape in shapes],
+            "annotations": [annotation.to_dict() for annotation in annotations],
+        }
+        QApplication.clipboard().setText(json.dumps(payload, ensure_ascii=False))
+        self.statusBar().showMessage(self.tr("message.copied", count=len(shapes) + len(meshes) + len(annotations)), 2500)
+
+    def _cut(self) -> None:
+        self._copy()
+        self._delete_selected()
+
+    def _paste(self) -> None:
+        if self.view.document is None:
+            return
+        text = QApplication.clipboard().text()
+        if not text:
+            return
+        try:
+            payload = json.loads(text)
+        except (ValueError, TypeError):
+            return
+        if not isinstance(payload, dict):
+            return
+        layout = self.view.document
+        self.view.begin_edit()
+        new_refs = set()
+        for data in payload.get("shapes", []):
+            shape = Shape.from_dict(data)
+            shape.id = new_id()
+            shape.name = layout.unique_name(shape.name)
+            shape.translate(10.0, 10.0)
+            layout.add_shape(shape)
+            new_refs.add(Ref.shape(shape.id))
+        for data in payload.get("meshes", []):
+            mesh = Mesh.from_dict(data)
+            mesh.id = new_id()
+            mesh.name = layout.unique_name(mesh.name)
+            mesh.set_origin(Vec2(mesh.origin.x + 10.0, mesh.origin.y + 10.0))
+            layout.add_mesh(mesh)
+            new_refs.add(Ref.mesh(mesh.id))
+        for data in payload.get("annotations", []):
+            from ..core.document import Annotation
+
+            annotation = Annotation.from_dict(data)
+            annotation.id = new_id()
+            annotation.pos = Vec2(annotation.pos.x + 10.0, annotation.pos.y + 10.0)
+            layout.add_annotation(annotation)
+            new_refs.add(Ref.annotation(annotation.id))
+        self.view.commit_edit("Paste")
+        if new_refs:
+            self.view.set_selection(new_refs)
+        self.view.viewport().update()
+        self._refresh_all()
+
+    def _duplicate(self) -> None:
+        self._copy()
+        self._paste()
+
+    def _nudge(self, dx: float, dy: float) -> None:
+        if self.view.document is None or not self.view.selection:
+            return
+        shapes, meshes, _annotations = self._selected_objects()
+        if not (shapes or meshes):
+            return
+        self.view.begin_edit()
+        for shape in shapes:
+            shape.translate(dx, dy)
+        for mesh in meshes:
+            mesh.set_origin(Vec2(mesh.origin.x + dx, mesh.origin.y + dy))
+        self.view.commit_edit("Nudge")
+        self.view.viewport().update()
+        self._refresh_all()
+
+    # ------------------------------------------------------------------
+    # creation
+    # ------------------------------------------------------------------
+    def _new_mesh(self) -> None:
+        if self.view.document is None:
+            return
+        defaults = {
+            "nx": int(self.settings.get("mesh.default_nx", 20)),
+            "ny": int(self.settings.get("mesh.default_ny", 15)),
+            "cell": float(self.settings.get("mesh.default_cell_mm", 20.0)),
+        }
+        dialog = MeshDialog(self.tr, defaults, self)
+        if dialog.exec() != MeshDialog.DialogCode.Accepted:
+            return
+        self._add_mesh(dialog.create_mesh(self.view.document.default_layer().id))
+
+    def _add_mesh(self, mesh: Mesh | None = None) -> None:
+        if mesh is None or self.view.document is None:
+            return
+        layout = self.view.document
+        mesh.name = layout.unique_name(mesh.name)
+        mesh.layer_id = layout.default_layer().id
+        center = self.view.mapToScene(self.view.viewport().rect().center())
+        mesh.set_origin(Vec2(center.x(), center.y()))
+        self.view.begin_edit()
+        layout.add_mesh(mesh)
+        self.view.commit_edit("Add mesh")
+        self.view.set_selection({Ref.mesh(mesh.id)})
+        self.view.zoom_to_fit()
+        self.view.viewport().update()
+        self._refresh_all()
+
+    def _add_text_annotation(self) -> None:
+        if self.view.document is None:
+            return
+        text, ok = QInputDialog.getText(self, self.tr("menu.annotation"), self.tr("label.text"))
+        if not ok or not text.strip():
+            return
+        from ..core.document import Annotation
+
+        annotation = Annotation(kind="text", text=text.strip())
+        center = self.view.mapToScene(self.view.viewport().rect().center())
+        annotation.pos = Vec2(center.x(), center.y())
+        layout = self.view.document
+        if hasattr(layout, "add_annotation"):
+            self.view.begin_edit()
+            layout.add_annotation(annotation)
+            self.view.commit_edit("Add annotation")
+            self.view.set_selection({Ref.annotation(annotation.id)})
+            self.view.viewport().update()
+            self._refresh_all()
+
+    # ------------------------------------------------------------------
+    # export
+    # ------------------------------------------------------------------
+    def _export(self) -> None:
+        if self.view.document is None:
+            return
+        defaults = {
+            "dpi": int(self.settings.get("export.dpi", 300)),
+            "transparent": bool(self.settings.get("export.transparent", False)),
+            "path": str(self.current_path.with_suffix("")) if self.current_path else "",
+        }
+        dialog = ExportDialog(self.tr, defaults, self)
+        if dialog.exec() != ExportDialog.DialogCode.Accepted:
+            return
+        values = dialog.options()
+        options = ExportOptions(
+            fmt=values["format"],
+            path=values["path"],
+            dpi=values["dpi"],
+            transparent=values["transparent"],
+            bounds_mode=values["bounds"],
+            margin_mm=values["margin"],
+        )
+        self.settings.set("export.dpi", values["dpi"])
+        self.settings.set("export.transparent", values["transparent"])
+        viewport = self.view.mapToScene(self.view.viewport().rect()).boundingRect()
+        viewport_tuple = (viewport.x(), viewport.y(), viewport.width(), viewport.height())
+        rect = None
+        try:
+            from ..services.export import compute_export_rect
+
+            rect = compute_export_rect(
+                self.view.document, options.bounds_mode,
+                viewport_tuple if options.bounds_mode == "view" else None,
+            )
+            scale = max(options.dpi / 25.4, 1.0) if options.fmt in {"png", "jpg", "tiff"} else 96 / 25.4
+
+            def paint(painter) -> None:
+                self.view.renderer.draw(
+                    painter, rect, scale=scale, export_mode=True,
+                    include_annotations=options.include_annotations,
+                    include_highlights=options.include_highlights,
+                    include_selection=False, draw_handles=False,
+                )
+
+            result = export_document(self.view.document, options, paint, viewport_tuple)
+        except Exception as exc:  # noqa: BLE001 - show all export errors
+            log.exception("Export failed")
+            QMessageBox.critical(self, self.tr("action.export"), str(exc))
+            return
+        message = self.tr("message.exported", path=str(result.path))
+        if result.width_px:
+            message += f"  ({result.width_px}×{result.height_px} px)"
+        self.statusBar().showMessage(message, 6000)
+
+    # ------------------------------------------------------------------
+    # view helpers
+    # ------------------------------------------------------------------
+    def _set_filter_mode(self, mode: str) -> None:
+        if mode == "geometry":
+            geo, grid = True, False
+        elif mode == "grid":
+            geo, grid = False, True
+        else:
+            geo, grid = True, True
+        self.view.settings["selection_filters"] = {
+            "geo": {"object": geo, "edge": geo, "point": geo},
+            "grid": {"node": grid, "edge": grid, "cell": grid, "mesh": grid},
+        }
+        key = {"geometry": "action.filter_geometry", "grid": "action.filter_grid", "all": "action.filter_all"}[mode]
+        if key in self._actions:
+            self._actions[key].setChecked(True)
+
+    def _toggle_snap(self, checked: bool) -> None:
+        self.view.settings["snap_enabled"] = bool(checked)
+        self.settings.set("snap.enabled", bool(checked))
+
+    def _toggle_canvas_only(self) -> None:
+        self._canvas_only = not self._canvas_only
+        for dock in (self.project_panel, self.layers_panel, self.properties_panel):
+            dock.setVisible(not self._canvas_only)
+        self.menuBar().setVisible(not self._canvas_only)
+        self._toolbar.setVisible(not self._canvas_only)
+        self.statusBar().setVisible(not self._canvas_only)
+
+    def _apply_default_layout(self) -> None:
+        for dock in (self.project_panel, self.layers_panel, self.properties_panel):
+            dock.setFloating(False)
+            dock.setVisible(True)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.project_panel)
+        self.splitDockWidget(self.project_panel, self.layers_panel, Qt.Orientation.Vertical)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.properties_panel)
+        self.resizeDocks([self.project_panel, self.layers_panel], [260, 260], Qt.Orientation.Vertical)
+        self.resizeDocks([self.project_panel, self.properties_panel], [250, 340], Qt.Orientation.Horizontal)
+        self.project_panel.setWindowTitle(self.tr("panel.project"))
+        self.layers_panel.setWindowTitle(self.tr("panel.layers"))
+        self.properties_panel.setWindowTitle(self.tr("panel.properties"))
+
+    def _restore_workspace(self) -> None:
+        state = self.settings.get("layout.state_b64", "")
+        if state:
+            try:
+                import base64
+
+                if self.restoreState(base64.b64decode(state.encode("ascii"))):
+                    return
+            except Exception:  # noqa: BLE001
+                log.exception("Unable to restore dock layout")
+        self._apply_default_layout()
+
+    def save_workspace(self) -> None:
+        try:
+            import base64
+
+            state = bytes(self.saveState())
+            self.settings.set("layout.state_b64", base64.b64encode(state).decode("ascii"))
+            self.settings.save()
+        except Exception:  # noqa: BLE001
+            log.exception("Unable to save dock layout")
+
+    def _command_palette(self) -> None:
+        CommandPalette(list(self._actions.values()), self).exec()
+
+    def _show_shortcuts(self) -> None:
+        lines = [
+            "Ctrl+N  New project", "Ctrl+O  Open", "Ctrl+S  Save", "Ctrl+Shift+S  Save As",
+            "Ctrl+E  Export", "Ctrl+Z / Ctrl+Y  Undo / Redo", "Ctrl+C/V/X/D  Copy/Paste/Cut/Duplicate",
+            "Del  Delete", "Ctrl+A  Select all", "Esc  Deselect / cancel tool",
+            "F  Zoom to fit", "Ctrl+Shift+F  Zoom to selection", "Tab  Canvas only",
+            "Ctrl+Shift+R  Reset layout", "Ctrl+K  Command palette", "Ctrl+,  Settings",
+            "1 / 2 / 3  Geometry / Grid / All selection filters", "G  Toggle snapping",
+        ]
+        QMessageBox.information(self, self.tr("action.shortcuts"), "\n".join(lines))
+
+    def _about(self) -> None:
+        QMessageBox.about(
+            self, self.tr("action.about"),
+            f"MeshSketch Studio {__version__}\n\n"
+            "Technical sketch and mesh documentation for research and engineering.\n"
+            "PySide6 · pure-Python geometry · JSON project format.",
+        )
+
+    # ------------------------------------------------------------------
+    # state sync
+    # ------------------------------------------------------------------
+    def _on_document_changed(self, label: str = "") -> None:
+        self._sync_layout()
+        self._refresh_all()
+        self.statusBar().showMessage(label, 2000)
+
+    def _on_selection_changed(self) -> None:
+        if getattr(self, "_refreshing", False):
+            return
+        self.project_panel.refresh(self.project, self.view.document)
+        self.properties_panel.refresh(self.view.document, set(self.view.selection))
+        self._update_objects_label()
+
+    def _refresh_all(self) -> None:
+        self._refreshing = True
+        try:
+            self._sync_layout()
+            self.project_panel.refresh(self.project, self.view.document)
+            self.layers_panel.refresh(self.view.document)
+            self.properties_panel.refresh(self.view.document, set(self.view.selection))
+            self._rebuild_layouts_menu()
+            self._update_objects_label()
+            self._update_title()
+        finally:
+            self._refreshing = False
+
+    def _update_title(self) -> None:
+        self.setWindowTitle(self._title_text())
+
+    def _title_text(self) -> str:
+        if self.project is None:
+            return f"MeshSketch Studio {__version__}"
+        marker = " *" if self.view.is_dirty() else ""
+        return f"{self.project.name}{marker} — MeshSketch Studio"
+
+    def _update_objects_label(self) -> None:
+        layout = self.view.document
+        if layout is None:
+            self.objects_label.setText("")
+            return
+        nodes = sum((mesh.nx + 1) * (mesh.ny + 1) for mesh in layout.meshes)
+        cells = sum(mesh.nx * mesh.ny for mesh in layout.meshes)
+        self.objects_label.setText(
+            f"{len(layout.meshes)} meshes · {nodes} nodes · {cells} cells · "
+            f"{len(layout.shapes)} shapes"
+        )
+
+    def _update_zoom_label(self, value: float) -> None:
+        self.zoom_label.setText(f"{value * 100:.0f}%")
+
+    def _update_coordinates(self, x: float, y: float) -> None:
+        self.coords_label.setText(f"X {x:.3f}   Y {y:.3f} mm")
+
+    # ------------------------------------------------------------------
+    def closeEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        if not self._maybe_save():
+            event.ignore()
+            return
+        self._save_canvas_settings()
+        self.save_workspace()
+        event.accept()

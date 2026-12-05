@@ -1,0 +1,245 @@
+{
+  "schema_version": 1,
+  "app": {
+    "name": "MeshSketch Studio",
+    "version": "0.1.0"
+  },
+  "saved_at": "2026-12-05T21:24:08+08:00",
+  "project": {
+    "id": "prj_66dd8e1b2c6e",
+    "name": "MeshSketch demo",
+    "active_layout_id": "lyt_fcdd1d2c35d7",
+    "created_at": "2026-12-05T13:24:08.058760+00:00",
+    "modified_at": "2026-12-05T13:24:08.058760+00:00",
+    "metadata": {},
+    "layouts": [
+      {
+        "id": "lyt_fcdd1d2c35d7",
+        "name": "Structured plate",
+        "description": "",
+        "meshes": [
+          {
+            "id": "me_cf7bd375318b",
+            "name": "Plate",
+            "nx": 20,
+            "ny": 15,
+            "dx": 20.0,
+            "dy": 20.0,
+            "mode": "square",
+            "origin": [
+              0.0,
+              0.0
+            ],
+            "rotation": 0.0,
+            "style": {
+              "line_color": "#7F97B2",
+              "line_width": 0.12,
+              "line_style": "solid",
+              "line_opacity": 1.0,
+              "outer_color": "#1F3864",
+              "outer_width": 0.45,
+              "fill_enabled": false,
+              "fill_color": "#F4F8FC",
+              "fill_opacity": 0.35,
+              "node_visible": false,
+              "node_color": "#C00000",
+              "node_size": 1.0,
+              "node_shape": "circle",
+              "show_node_numbers": false,
+              "show_cell_numbers": false,
+              "show_edge_numbers": false,
+              "number_start": 0,
+              "number_font_size": 4.2,
+              "cell_color": "#F4F8FC"
+            },
+            "layer_id": "ly_e2859a12fef6",
+            "visible": true,
+            "locked": false,
+            "refinement": {},
+            "topology_revision": 0,
+            "group_id": null
+          }
+        ],
+        "shapes": [
+          {
+            "id": "sh_53375f67c0e4",
+            "name": "Circle",
+            "type": "circle",
+            "params": {
+              "r": 40.0,
+              "w": 40.0,
+              "h": 25.0,
+              "rx": 25.0,
+              "ry": 15.0,
+              "points": [
+                [
+                  -20.0,
+                  -12.0
+                ],
+                [
+                  20.0,
+                  -12.0
+                ],
+                [
+                  0.0,
+                  18.0
+                ]
+              ],
+              "start": 0.0,
+              "end": 90.0
+            },
+            "anchor": "center",
+            "pos": [
+              200.0,
+              150.0
+            ],
+            "rotation": 0.0,
+            "style": {
+              "fill_enabled": true,
+              "fill_color": "#DCE6F1",
+              "fill_opacity": 0.65,
+              "stroke_enabled": true,
+              "stroke_color": "#1F3864",
+              "stroke_width": 0.35,
+              "line_style": "solid",
+              "marker_start": "none",
+              "marker_mid": "none",
+              "marker_end": "none",
+              "marker_size": 3.0
+            },
+            "layer_id": "ly_e2859a12fef6",
+            "visible": true,
+            "locked": false,
+            "group_id": null
+          },
+          {
+            "id": "sh_984d253b58a2",
+            "name": "Polygon",
+            "type": "polygon",
+            "params": {
+              "points": [
+                [
+                  -47.27272727272725,
+                  -32.121212121212125
+                ],
+                [
+                  32.72727272727275,
+                  -32.121212121212125
+                ],
+                [
+                  32.72727272727275,
+                  27.878787878787875
+                ],
+                [
+                  -7.272727272727252,
+                  47.878787878787875
+                ]
+              ],
+              "w": 40.0,
+              "h": 25.0,
+              "r": 20.0,
+              "rx": 25.0,
+              "ry": 15.0,
+              "start": 0.0,
+              "end": 90.0
+            },
+            "anchor": "centroid",
+            "pos": [
+              307.27272727272725,
+              92.12121212121212
+            ],
+            "rotation": 0.0,
+            "style": {
+              "fill_enabled": true,
+              "fill_color": "#DCE6F1",
+              "fill_opacity": 0.65,
+              "stroke_enabled": true,
+              "stroke_color": "#1F3864",
+              "stroke_width": 0.35,
+              "line_style": "solid",
+              "marker_start": "none",
+              "marker_mid": "none",
+              "marker_end": "none",
+              "marker_size": 3.0
+            },
+            "layer_id": "ly_e2859a12fef6",
+            "visible": true,
+            "locked": false,
+            "group_id": null
+          },
+          {
+            "id": "sh_a8b1513fbdff",
+            "name": "Rect",
+            "type": "rect",
+            "params": {
+              "w": 100.0,
+              "h": 60.0,
+              "r": 20.0,
+              "rx": 25.0,
+              "ry": 15.0,
+              "points": [
+                [
+                  -20.0,
+                  -12.0
+                ],
+                [
+                  20.0,
+                  -12.0
+                ],
+                [
+                  0.0,
+                  18.0
+                ]
+              ],
+              "start": 0.0,
+              "end": 90.0
+            },
+            "anchor": "center",
+            "pos": [
+              110.0,
+              230.0
+            ],
+            "rotation": 0.0,
+            "style": {
+              "fill_enabled": true,
+              "fill_color": "#DCE6F1",
+              "fill_opacity": 0.65,
+              "stroke_enabled": true,
+              "stroke_color": "#1F3864",
+              "stroke_width": 0.35,
+              "line_style": "solid",
+              "marker_start": "none",
+              "marker_mid": "none",
+              "marker_end": "none",
+              "marker_size": 3.0
+            },
+            "layer_id": "ly_e2859a12fef6",
+            "visible": true,
+            "locked": false,
+            "group_id": null
+          }
+        ],
+        "annotations": [],
+        "layers": [
+          {
+            "id": "ly_e2859a12fef6",
+            "name": "Default",
+            "visible": true,
+            "edit_locked": false,
+            "selectable": true,
+            "opacity": 1.0,
+            "order": 0,
+            "export_enabled": true
+          }
+        ],
+        "highlights": [],
+        "selection_sets": [],
+        "camera": {
+          "cx": 0.0,
+          "cy": 0.0,
+          "scale": 3.0
+        }
+      }
+    ]
+  }
+}

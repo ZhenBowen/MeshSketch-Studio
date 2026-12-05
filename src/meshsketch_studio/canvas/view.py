@@ -1,0 +1,526 @@
+"""Interactive canvas: QGraphicsView with one rendering item and tool dispatch."""
+
+from __future__ import annotations
+
+import math
+from typing import Iterable
+
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QCursor, QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPen, QTransform
+from PySide6.QtWidgets import QFrame, QGraphicsScene, QGraphicsView, QMenu
+
+from ..core.document import Document, Ref
+from ..core.mathutil import Vec2, bbox
+from ..core.snap import SnapEngine
+from ..core.undo import UndoStack
+from .item import DocumentItem
+from .renderer import DocumentRenderer, qcolor
+from .tools.manager import ToolManager
+
+
+class CanvasView(QGraphicsView):
+    documentChanged = Signal(str)
+    documentReplaced = Signal()
+    selectionChanged = Signal()
+    hoverChanged = Signal(object)
+    zoomChanged = Signal(float)
+    mouseWorldMoved = Signal(float, float)
+    statusMessage = Signal(str)
+
+    SCENE_RECT = QRectF(-5000, -5000, 20000, 15000)
+
+    def __init__(self, settings: dict | None = None, tr=None) -> None:
+        super().__init__()
+        self.settings = settings or {}
+        self.tr = tr or (lambda text: text)
+        self.document: Document | None = None
+        self.undo_stack = UndoStack(capacity=int(self.settings.get("undo_capacity", 100)))
+        self.undo_stack.on_change = self._on_undo_changed
+        self.renderer = DocumentRenderer(Document())
+        self.scene = QGraphicsScene(self)
+        self.setScene(self.scene)
+        self.setSceneRect(self.SCENE_RECT)
+        self.setRenderHints(
+            QPainter.RenderHint.Antialiasing
+            | QPainter.RenderHint.TextAntialiasing
+            | QPainter.RenderHint.SmoothPixmapTransform
+        )
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
+        self.setOptimizationFlag(QGraphicsView.OptimizationFlag.DontSavePainterState, False)
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.NoAnchor)
+        self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
+        self.setDragMode(QGraphicsView.DragMode.NoDrag)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setMouseTracking(True)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        self.item = DocumentItem(self, self.SCENE_RECT)
+        self.scene.addItem(self.item)
+
+        self.theme = {
+            "background": "#F5F7FA",
+            "grid": "#D8DEE8",
+            "axes": "#A7B0BF",
+            "selection": "#2F80ED",
+            "hover": "#F2994A",
+        }
+        self._panning = False
+        self._pan_button = Qt.MouseButton.NoButton
+        self._pan_start = QPointF()
+        self._pan_h = 0
+        self._pan_v = 0
+        self._pan_moved = False
+        self._rubber_band: QRectF | None = None
+        self._preview = None
+        self._last_mouse = Vec2()
+        self._context_menu_callback = None
+        self._zoom_min = 0.002
+        self._zoom_max = 400.0
+        self.tools = ToolManager(self)
+        self._edit_before: dict | None = None
+        self._applying_undo = False
+
+    # ------------------------------------------------------------------
+    # Document lifecycle
+    # ------------------------------------------------------------------
+    def set_document(self, document: Document, keep_view: bool = True) -> None:
+        self.document = document
+        self.renderer.layout = document
+        self.snap_engine = SnapEngine(document)
+        self.item.update()
+        self.selectionChanged.emit()
+        self.documentReplaced.emit()
+        if not keep_view:
+            self.zoom_to_fit()
+
+    def new_document(self, document: Document) -> None:
+        self.undo_stack.clear()
+        self.set_document(document, keep_view=False)
+        self.tools.set_tool("select")
+        self.zoom_to_fit()
+        self.documentReplaced.emit()
+
+    def _on_undo_changed(self) -> None:
+        self.documentChanged.emit("")
+        if not self._applying_undo:
+            self.viewport().update()
+
+    def begin_edit(self) -> None:
+        if self.document is not None:
+            self._edit_before = self.document.to_dict()
+
+    def commit_edit(self, label: str) -> bool:
+        if self._edit_before is None or self.document is None:
+            return False
+        before = self._edit_before
+        self._edit_before = None
+        after = self.document.to_dict()
+        if before == after:
+            return False
+        self.undo_stack.push(before, after, label)
+        self.documentChanged.emit(label)
+        self.viewport().update()
+        return True
+
+    def cancel_edit(self) -> None:
+        self._edit_before = None
+
+    def undo(self) -> None:
+        snapshot = self.undo_stack.undo()
+        if snapshot is not None:
+            self._restore_snapshot(snapshot)
+
+    def redo(self) -> None:
+        snapshot = self.undo_stack.redo()
+        if snapshot is not None:
+            self._restore_snapshot(snapshot)
+
+    def _restore_snapshot(self, snapshot: dict) -> None:
+        self._applying_undo = True
+        try:
+            document = Document.from_dict(snapshot)
+            self.set_document(document)
+            self._prune_selection()
+            self.documentChanged.emit("")
+        finally:
+            self._applying_undo = False
+
+    def mark_saved(self) -> None:
+        self.undo_stack.mark_saved()
+        self.documentChanged.emit("")
+
+    def is_dirty(self) -> bool:
+        return bool(self.undo_stack.is_dirty)
+
+    # ------------------------------------------------------------------
+    # Selection / hover
+    # ------------------------------------------------------------------
+    @property
+    def selection(self) -> set[Ref]:
+        return self.renderer.state.selection
+
+    @property
+    def hover(self) -> Ref | None:
+        return self.renderer.state.hover
+
+    def set_selection(self, refs: Iterable[Ref]) -> None:
+        self.renderer.state.selection = set(refs)
+        self.selectionChanged.emit()
+        self.viewport().update()
+
+    def toggle_selection(self, ref: Ref) -> None:
+        selection = set(self.renderer.state.selection)
+        if ref in selection:
+            selection.discard(ref)
+        else:
+            selection.add(ref)
+        self.renderer.state.selection = selection
+        self.selectionChanged.emit()
+        self.viewport().update()
+
+    def clear_selection(self) -> None:
+        if self.renderer.state.selection:
+            self.renderer.state.selection = set()
+            self.selectionChanged.emit()
+            self.viewport().update()
+
+    def set_hover(self, ref: Ref | None) -> None:
+        if self.renderer.state.hover != ref:
+            self.renderer.state.hover = ref
+            self.hoverChanged.emit(ref)
+            self.viewport().update()
+
+    def _prune_selection(self) -> None:
+        if self.document is None:
+            self.renderer.state.selection = set()
+            return
+        valid = {ref for ref in self.renderer.state.selection if self.document.ref_exists(ref)}
+        if valid != self.renderer.state.selection:
+            self.renderer.state.selection = valid
+            self.selectionChanged.emit()
+
+    def selected_shapes(self) -> list:
+        if self.document is None:
+            return []
+        shapes = []
+        for ref in self.selection:
+            if ref.kind == "shape":
+                shape = self.document.shape(ref.shape_id)
+                if shape and shape not in shapes:
+                    shapes.append(shape)
+        return shapes
+
+    def selected_meshes(self) -> list:
+        if self.document is None:
+            return []
+        meshes = []
+        for ref in self.selection:
+            if ref.kind in ("mesh", "node", "hedge", "vedge", "cell"):
+                mesh = self.document.mesh(ref.mesh_id)
+                if mesh and mesh not in meshes:
+                    meshes.append(mesh)
+        return meshes
+
+    # ------------------------------------------------------------------
+    # Snapping helpers
+    # ------------------------------------------------------------------
+    def snap(self, point: Vec2, exclude: set[str] | None = None) -> Vec2:
+        engine = getattr(self, "snap_engine", None)
+        if engine is None or not self.settings.get("snap_enabled", True):
+            return point
+        try:
+            result = engine.snap_point(
+                point,
+                max(self.pixels_per_mm, 1e-9),
+                threshold_px=float(self.settings.get("snap_threshold_px", 8.0)),
+                exclude_ids=exclude,
+                grid_step=float(self.settings.get("grid_spacing_mm", 10.0)),
+                snap_to_grid=bool(self.settings.get("snap_to_grid", False)),
+                snap_to_objects=bool(self.settings.get("snap_to_objects", True)),
+            )
+            return result.point
+        except Exception:
+            return point
+
+    def snap_angle(self, anchor: Vec2, point: Vec2) -> Vec2:
+        try:
+            snapped, _ = SnapEngine.snap_angle(
+                anchor,
+                point,
+                step=float(self.settings.get("snap_angle_deg", 15.0)),
+            )
+            return snapped
+        except Exception:
+            return point
+
+    # ------------------------------------------------------------------
+    # Tools / overlays
+    # ------------------------------------------------------------------
+    def set_context_menu_callback(self, callback) -> None:
+        self._context_menu_callback = callback
+
+    def set_preview(self, preview) -> None:
+        self._preview = preview
+        self.viewport().update()
+
+    def set_rubber_band(self, rect: QRectF | None) -> None:
+        self._rubber_band = QRectF(rect) if rect is not None else None
+        self.viewport().update()
+
+    def filter_enabled(self, group: str, kind: str) -> bool:
+        filters = self.settings.get("selection_filters", {})
+        return bool(filters.get(group, {}).get(kind, True))
+
+    def pick_tolerance(self) -> float:
+        px = float(self.settings.get("pick_tolerance_px", 6))
+        return px / max(self.pixels_per_mm, 1e-9)
+
+    # ------------------------------------------------------------------
+    # Zoom / pan
+    # ------------------------------------------------------------------
+    @property
+    def pixels_per_mm(self) -> float:
+        return max(self.transform().m11(), 1e-9)
+
+    def zoom_to_fit(self) -> None:
+        if self.document is None:
+            return
+        box = self.document.content_bounds()
+        if box[2] - box[0] < 1e-6 or box[3] - box[1] < 1e-6:
+            box = (0.0, 0.0, 300.0, 200.0)
+        width, height = box[2] - box[0], box[3] - box[1]
+        self._fit_box(box[0] - width * 0.08, box[1] - height * 0.08, width * 1.16, height * 1.16)
+
+    def zoom_to_rect(self, rect: QRectF) -> None:
+        if rect.width() <= 0 or rect.height() <= 0:
+            return
+        self._fit_box(rect.left() - rect.width() * 0.05, rect.top() - rect.height() * 0.05,
+                      rect.width() * 1.10, rect.height() * 1.10)
+
+    def _fit_box(self, x: float, y: float, width: float, height: float) -> None:
+        viewport = self.viewport().rect()
+        available_w = max(viewport.width() - 16, 40)
+        available_h = max(viewport.height() - 16, 40)
+        scale = min(available_w / max(width, 1e-6), available_h / max(height, 1e-6))
+        scale = max(self._zoom_min, min(self._zoom_max, scale))
+        self.setTransform(QTransform(scale, 0.0, 0.0, -scale, 0.0, 0.0))
+        self.centerOn(QPointF(x + width / 2.0, y + height / 2.0))
+        self.zoomChanged.emit(self.pixels_per_mm)
+
+    def zoom_to_selection(self) -> None:
+        box = self.selection_bounds()
+        if box is None:
+            self.zoom_to_fit()
+            return
+        self.zoom_to_rect(QRectF(box[0], box[1], max(box[2] - box[0], 1.0), max(box[3] - box[1], 1.0)))
+
+    def selection_bounds(self) -> tuple[float, float, float, float] | None:
+        if self.document is None or not self.selection:
+            return None
+        points: list[Vec2] = []
+        for ref in self.selection:
+            if ref.kind == "shape":
+                shape = self.document.shape(ref.shape_id)
+                if shape:
+                    points.extend(shape.outline_world())
+            elif ref.kind == "annotation":
+                annotation = self.document.annotation(ref.annotation_id)
+                if annotation:
+                    x0, y0, x1, y1 = annotation.bounds()
+                    points.extend([Vec2(x0, y0), Vec2(x1, y1)])
+            else:
+                mesh = self.document.mesh(ref.mesh_id)
+                if mesh:
+                    if ref.kind == "mesh":
+                        points.extend(mesh.corners_world())
+                    elif ref.kind == "node":
+                        points.append(mesh.node_world(ref.i, ref.j))
+                    elif ref.kind == "cell":
+                        points.extend(mesh.cell_world(ref.i, ref.j))
+                    elif ref.kind in ("hedge", "vedge"):
+                        a, b = mesh.edge_world("H" if ref.kind == "hedge" else "V", ref.i, ref.j)
+                        points.extend([a, b])
+        if not points:
+            return None
+        return bbox(points)
+
+    def zoom_in(self) -> None:
+        self._zoom_by(1.25)
+
+    def zoom_out(self) -> None:
+        self._zoom_by(1 / 1.25)
+
+    def set_zoom(self, pixels_per_mm: float) -> None:
+        target = max(self._zoom_min, min(self._zoom_max, pixels_per_mm))
+        factor = target / self.pixels_per_mm
+        self._zoom_by(factor)
+
+    def _zoom_by(self, factor: float) -> None:
+        target = max(self._zoom_min, min(self._zoom_max, self.pixels_per_mm * factor))
+        if abs(target / self.pixels_per_mm - 1.0) < 1e-9:
+            return
+        center = self.mapToScene(self.viewport().rect().center())
+        self.setTransform(QTransform(target, 0.0, 0.0, -target, 0.0, 0.0))
+        self.centerOn(center)
+        self.zoomChanged.emit(self.pixels_per_mm)
+        self.viewport().update()
+
+    def _clamp_zoom(self) -> None:
+        scale = self.pixels_per_mm
+        if scale < self._zoom_min:
+            self.scale(self._zoom_min / scale, self._zoom_min / scale)
+        elif scale > self._zoom_max:
+            self.scale(self._zoom_max / scale, self._zoom_max / scale)
+
+    def zoom_at(self, viewport_pos: QPoint, factor: float) -> None:
+        anchor = self.mapToScene(viewport_pos)
+        current = self.pixels_per_mm
+        target = max(self._zoom_min, min(self._zoom_max, current * factor))
+        if abs(target / current - 1.0) < 1e-9:
+            return
+        center = self.mapToScene(self.viewport().rect().center())
+        self.setTransform(QTransform(target, 0.0, 0.0, -target, 0.0, 0.0))
+        self.centerOn(center)
+        moved = self.mapToScene(viewport_pos)
+        delta = moved - anchor
+        self.centerOn(self.mapToScene(self.viewport().rect().center()) - delta)
+        self.zoomChanged.emit(self.pixels_per_mm)
+        self.viewport().update()
+
+    # ------------------------------------------------------------------
+    # Events
+    # ------------------------------------------------------------------
+    def apply_theme(self, theme: dict) -> None:
+        self.theme.update(theme)
+        self.viewport().update()
+
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        delta = event.angleDelta().y()
+        if delta == 0:
+            return
+        factor = math.pow(1.18, delta / 120.0)
+        self.zoom_at(event.position().toPoint(), factor)
+        event.accept()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() in (Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton):
+            self._panning = True
+            self._pan_button = event.button()
+            self._pan_start = event.position()
+            self._pan_h = self.horizontalScrollBar().value()
+            self._pan_v = self.verticalScrollBar().value()
+            self._pan_moved = False
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.setFocus(Qt.FocusReason.MouseFocusReason)
+            world = self.mapToScene(event.position().toPoint())
+            self.tools.mouse_press(Vec2(world.x(), world.y()), event)
+            event.accept()
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if self._panning:
+            delta = event.position() - self._pan_start
+            if abs(delta.x()) > 3 or abs(delta.y()) > 3:
+                self._pan_moved = True
+            self.horizontalScrollBar().setValue(self._pan_h - int(delta.x()))
+            self.verticalScrollBar().setValue(self._pan_v - int(delta.y()))
+            event.accept()
+            return
+        world = self.mapToScene(event.position().toPoint())
+        point = Vec2(world.x(), world.y())
+        self._last_mouse = point
+        self.mouseWorldMoved.emit(point.x, point.y)
+        self.tools.mouse_move(point, event)
+        event.accept()
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if self._panning and event.button() == self._pan_button:
+            self._panning = False
+            self.setCursor(self.tools.current_cursor())
+            if self._pan_button == Qt.MouseButton.RightButton and not self._pan_moved:
+                if self._context_menu_callback is not None:
+                    self._context_menu_callback(event.globalPosition().toPoint())
+            event.accept()
+            return
+        if event.button() == Qt.MouseButton.LeftButton:
+            world = self.mapToScene(event.position().toPoint())
+            self.tools.mouse_release(Vec2(world.x(), world.y()), event)
+            event.accept()
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            world = self.mapToScene(event.position().toPoint())
+            self.tools.mouse_double_click(Vec2(world.x(), world.y()), event)
+            event.accept()
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self.set_hover(None)
+        super().leaveEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        if event.key() == Qt.Key.Key_Escape:
+            if self.tools.active_name not in ("select", "pan"):
+                self.tools.set_tool("select")
+                event.accept()
+                return
+            if self.tools.active_tool is not None and hasattr(self.tools.active_tool, "cancel"):
+                if self.tools.active_tool.cancel():
+                    event.accept()
+                    return
+            self.clear_selection()
+            event.accept()
+            return
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if self.tools.handle_return():
+                event.accept()
+                return
+        if self.tools.handle_key(event):
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def drawBackground(self, painter: QPainter, rect: QRectF) -> None:  # noqa: N802
+        painter.fillRect(rect, QColor(self.theme.get("background", "#F5F7FA")))
+        if not self.settings.get("show_grid", True):
+            return
+        grid_spacing = float(self.settings.get("grid_spacing_mm", 5.0))
+        color = self.theme.get("grid", "#D8DEE8")
+        axes = self.theme.get("axes", "#A7B0BF")
+        # Adaptive multiple of the base spacing so the grid stays readable.
+        step = grid_spacing
+        scale = self.pixels_per_mm
+        while step * scale < 14:
+            step *= 2 if abs(step / max(grid_spacing, 1e-9) - 2) < 1e-6 else 5
+            if step > 1e8:
+                break
+        self.renderer.draw_grid(painter, rect, scale, color, step, axes=False)
+        axis_pen = QPen(QColor(axes))
+        axis_pen.setWidthF(0)
+        painter.setPen(axis_pen)
+        if rect.left() <= 0 <= rect.right():
+            painter.drawLine(QPointF(0, rect.top()), QPointF(0, rect.bottom()))
+        if rect.top() <= 0 <= rect.bottom():
+            painter.drawLine(QPointF(rect.left(), 0), QPointF(rect.right(), 0))
+
+    def drawForeground(self, painter: QPainter, rect: QRectF) -> None:  # noqa: N802
+        if self._rubber_band is not None:
+            pen = QPen(qcolor(self.theme.get("selection", "#2F80ED"), 0.9))
+            pen.setWidthF(1.2 / self.pixels_per_mm)
+            pen.setStyle(Qt.PenStyle.DashLine)
+            painter.setPen(pen)
+            painter.setBrush(qcolor(self.theme.get("selection", "#2F80ED"), 0.08))
+            painter.drawRect(self._rubber_band)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+        if self._preview is not None:
+            try:
+                self._preview(painter, self.pixels_per_mm)
+            except Exception:
+                pass
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.viewport().update()

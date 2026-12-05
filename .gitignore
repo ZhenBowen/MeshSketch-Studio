@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+
+# Local machine-specific data (never commit)
+.local/
+.env
+.env.*
+!.env.example
+*.log
+*.tmp
+*.bak
+*.dmp
+*.pfx
+*.pem
+*.key
+.DS_Store
+.vscode/
+.idea/
+
+# User drawings; only explicitly reviewed fictional examples are tracked
+*.msketch
+!examples/**/*.msketch
+exports/
+autosave/
+
+# Local requirement inputs containing machine-specific information
+/DSH_Development_Prompt.md
+/MeshSketch_Studio_Requirements.md
