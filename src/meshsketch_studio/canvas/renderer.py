@@ -232,6 +232,19 @@ class DocumentRenderer:
                         painter.drawEllipse(QPointF(x, y), node_r, node_r)
             painter.setBrush(Qt.BrushStyle.NoBrush)
 
+        # Optional triangular split (MESH-07): one diagonal per cell.
+        if mesh.show_triangulation and mesh.cell_count <= 200000:
+            painter.setPen(QPen(qcolor(mesh.style.line_color, 0.7),
+                                max(mesh.style.line_width, 0.8 / scale)))
+            for j in range(mesh.ny):
+                for i in range(mesh.nx):
+                    x0, y0 = i * mesh.dx, j * mesh.dy
+                    x1, y1 = x0 + mesh.dx, y0 + mesh.dy
+                    if (i + j) % 2:
+                        painter.drawLine(QPointF(x0, y0), QPointF(x1, y1))
+                    else:
+                        painter.drawLine(QPointF(x1, y0), QPointF(x0, y1))
+
         # Numbering (only when legible).
         if any((mesh.style.show_node_numbers, mesh.style.show_cell_numbers, mesh.style.show_edge_numbers)):
             self._draw_mesh_numbers(painter, mesh, (lx0, ly0, lx1, ly1), cell_px)

@@ -76,3 +76,19 @@ def test_serialization_roundtrip() -> None:
     copy = Mesh.from_dict(data)
     assert copy.to_dict() == data
     assert copy.name == "Plate"
+
+
+def test_triangulation_splits_each_cell_into_two():
+    mesh = Mesh(nx=2, ny=2, dx=10, dy=10)
+    triangles = mesh.triangles()
+    assert len(triangles) == 8
+    xs = [p.x for tri in triangles for p in tri]
+    ys = [p.y for tri in triangles for p in tri]
+    assert min(xs) == 0 and max(xs) == 20
+    assert min(ys) == 0 and max(ys) == 20
+    first = {tuple(p.as_tuple()) for p in triangles[0]}
+    assert (10.0, 0.0) in first
+    assert (0.0, 10.0) in first
+    mesh.show_triangulation = True
+    restored = Mesh.from_dict(mesh.to_dict())
+    assert restored.show_triangulation is True

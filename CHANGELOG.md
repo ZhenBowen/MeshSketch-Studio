@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0] - 2026-12-05
+
+### Added
+
+- Transform menu operations: align (six modes), equal-gap distribute, mirror,
+  uniform scale and nudge, all producing a single undo step.
+- Safe arithmetic expressions in every numeric field (`20*5`, `100/3`) using an
+  AST whitelist; no `eval`/`exec`.
+- Triangular cell split display (MESH-07) with alternating diagonals, a
+  properties toggle and per-mesh serialization.
+- Benchmarks: 1 000 × 1 000 mesh renders instantly through the culled painter.
+
+### Changed
+
+- Test suite grown from 43 to 56 tests.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added

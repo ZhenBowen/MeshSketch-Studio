@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
+from ..widgets import MathDoubleSpinBox
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -69,7 +70,7 @@ class MeshDialog(QDialog):
         self.ny_spin.setRange(1, 2000)
         self.ny_spin.setValue(int(defaults.get("ny", 15)))
         count_form.addRow(tr("property.ny"), self.ny_spin)
-        self.cell_spin = QDoubleSpinBox(count_page)
+        self.cell_spin = MathDoubleSpinBox(count_page)
         self.cell_spin.setRange(0.001, 100000)
         self.cell_spin.setDecimals(3)
         self.cell_spin.setValue(float(defaults.get("cell", 20.0)))
@@ -78,17 +79,17 @@ class MeshDialog(QDialog):
 
         plate_page = QWidget(self.stack)
         plate_form = QFormLayout(plate_page)
-        self.width_spin = QDoubleSpinBox(plate_page)
+        self.width_spin = MathDoubleSpinBox(plate_page)
         self.width_spin.setRange(0.001, 1e7)
         self.width_spin.setDecimals(3)
         self.width_spin.setValue(float(defaults.get("width", 400.0)))
         plate_form.addRow(tr("dialog.mesh.width"), self.width_spin)
-        self.height_spin = QDoubleSpinBox(plate_page)
+        self.height_spin = MathDoubleSpinBox(plate_page)
         self.height_spin.setRange(0.001, 1e7)
         self.height_spin.setDecimals(3)
         self.height_spin.setValue(float(defaults.get("height", 300.0)))
         plate_form.addRow(tr("dialog.mesh.height"), self.height_spin)
-        self.plate_cell_spin = QDoubleSpinBox(plate_page)
+        self.plate_cell_spin = MathDoubleSpinBox(plate_page)
         self.plate_cell_spin.setRange(0.001, 1e6)
         self.plate_cell_spin.setDecimals(3)
         self.plate_cell_spin.setValue(float(defaults.get("cell", 20.0)))

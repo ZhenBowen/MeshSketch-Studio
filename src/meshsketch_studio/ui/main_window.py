@@ -25,6 +25,7 @@ from ..core.entities import Shape
 from ..core.ids import new_id
 from ..core.mathutil import Vec2
 from ..core.mesh import Mesh
+from ..core.transform_ops import align_objects, distribute_objects, mirror_objects, scale_objects
 from ..services import persistence
 from ..services.export import ExportOptions, export_document
 from ..services.i18n import Translator
@@ -245,6 +246,15 @@ class MainWindow(QMainWindow):
                             ("nudge.up", 0, 1), ("nudge.down", 0, -1)):
             self._act(key, lambda _c=False, a=dx, b=dy: self._nudge(a, b), None)
 
+        # Object-level transforms
+        for mode in ("left", "right", "hcenter", "top", "bottom", "vcenter"):
+            act(f"action.align.{mode}", lambda _c=False, m=mode: self._align(m))
+        act("action.distribute.horizontal", lambda: self._distribute("horizontal"))
+        act("action.distribute.vertical", lambda: self._distribute("vertical"))
+        act("action.mirror.x", lambda: self._mirror("x"))
+        act("action.mirror.y", lambda: self._mirror("y"))
+        act("action.scale", self._scale_selection, "Ctrl+Shift+T")
+
     def _build_menus(self) -> None:
         bar = self.menuBar()
         files = self._menu(bar, "menu.file")
@@ -286,6 +296,17 @@ class MainWindow(QMainWindow):
         transform = self._menu(bar, "menu.transform")
         for key in ("tool.select", "tool.resize", "tool.rotate"):
             transform.addAction(self._actions[key])
+        transform.addSeparator()
+        align_menu = transform.addMenu(self.tr("menu.align"))
+        for mode in ("left", "right", "hcenter", "top", "bottom", "vcenter"):
+            align_menu.addAction(self._actions[f"action.align.{mode}"])
+        distribute_menu = transform.addMenu(self.tr("menu.distribute"))
+        distribute_menu.addAction(self._actions["action.distribute.horizontal"])
+        distribute_menu.addAction(self._actions["action.distribute.vertical"])
+        mirror_menu = transform.addMenu(self.tr("menu.mirror"))
+        mirror_menu.addAction(self._actions["action.mirror.x"])
+        mirror_menu.addAction(self._actions["action.mirror.y"])
+        transform.addAction(self._actions["action.scale"])
         transform.addSeparator()
         for key in ("nudge.left", "nudge.right", "nudge.up", "nudge.down"):
             transform.addAction(self._actions[key])
@@ -737,6 +758,62 @@ class MainWindow(QMainWindow):
         self.view.commit_edit("Nudge")
         self.view.viewport().update()
         self._refresh_all()
+
+    # -- object transforms --------------------------------------------
+    def _object_refs(self) -> list[Ref]:
+        return [r for r in self.view.selection if r.kind in ("shape", "mesh")]
+
+    def _finish_transform(self, label: str, count: int) -> None:
+        if count:
+            self.view.commit_edit(label)
+            self.view.viewport().update()
+            self._refresh_all()
+            self.statusBar().showMessage(self.tr("status.transformed", count=count), 3000)
+        else:
+            self.view.cancel_edit()
+
+    def _align(self, mode: str) -> None:
+        if self.view.document is None:
+            return
+        refs = self._object_refs()
+        if len(refs) < 2:
+            return
+        self.view.begin_edit()
+        count = align_objects(self.view.document, refs, mode)
+        self._finish_transform(f"Align {mode}", count)
+
+    def _distribute(self, axis: str) -> None:
+        if self.view.document is None:
+            return
+        refs = self._object_refs()
+        if len(refs) < 3:
+            self.statusBar().showMessage(self.tr("status.need_three_objects"), 3000)
+            return
+        self.view.begin_edit()
+        count = distribute_objects(self.view.document, refs, axis)
+        self._finish_transform(f"Distribute {axis}", count)
+
+    def _mirror(self, axis: str) -> None:
+        if self.view.document is None:
+            return
+        refs = self._object_refs()
+        if not refs:
+            return
+        self.view.begin_edit()
+        count = mirror_objects(self.view.document, refs, axis)
+        self._finish_transform(f"Mirror {axis}", count)
+
+    def _scale_selection(self) -> None:
+        if self.view.document is None or not self.view.selection:
+            return
+        factor, ok = QInputDialog.getDouble(
+            self, self.tr("dialog.scale"), self.tr("dialog.scale_factor"), 2.0, 0.01, 1000.0, 3
+        )
+        if not ok:
+            return
+        self.view.begin_edit()
+        count = scale_objects(self.view.document, self._object_refs(), float(factor))
+        self._finish_transform("Scale", count)
 
     # ------------------------------------------------------------------
     # creation

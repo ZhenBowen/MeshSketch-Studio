@@ -1,0 +1,224 @@
+"""Object-level layout transformations: align, distribute, mirror and scale.
+
+These helpers operate on whole objects (a shape or a complete mesh), never on
+individual grid elements.  They are deliberately free of Qt imports so they can
+be unit tested without a display.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .document import Layout, Ref
+from .entities import Shape
+from .mathutil import Vec2
+from .mesh import Mesh
+
+Bounds = tuple[float, float, float, float]
+
+ALIGN_MODES = ("left", "right", "hcenter", "top", "bottom", "vcenter")
+MIRROR_AXES = ("x", "y")
+
+_X_ANCHORS = {"left": "right", "right": "left", "top_left": "top_right",
+              "top_right": "top_left", "bottom_left": "bottom_right",
+              "bottom_right": "bottom_left"}
+_Y_ANCHORS = {"top": "bottom", "bottom": "top", "top_left": "bottom_left",
+              "bottom_left": "top_left", "top_right": "bottom_right",
+              "bottom_right": "top_right"}
+
+
+@dataclass
+class ObjectEntry:
+    kind: str          # "shape" | "mesh"
+    obj: Shape | Mesh
+    bounds: Bounds
+
+
+def object_bounds(obj: Shape | Mesh) -> Bounds:
+    return obj.bounding_box() if isinstance(obj, Shape) else obj.bounding_box_world()
+
+
+def _union_bounds(entries: list["ObjectEntry"]) -> Bounds:
+    return (
+        min(e.bounds[0] for e in entries),
+        min(e.bounds[1] for e in entries),
+        max(e.bounds[2] for e in entries),
+        max(e.bounds[3] for e in entries),
+    )
+
+
+def move_object(obj: Shape | Mesh, dx: float, dy: float) -> None:
+    if isinstance(obj, Shape):
+        obj.translate(dx, dy)
+    else:
+        obj.origin = Vec2(obj.origin.x + dx, obj.origin.y + dy)
+
+
+def selected_objects(layout: Layout, refs: list[Ref] | set[Ref]) -> list[ObjectEntry]:
+    shapes: dict[str, Shape] = {}
+    meshes: dict[str, Mesh] = {}
+    for ref in refs:
+        if ref.shape_id:
+            shape = layout.shape(ref.shape_id)
+            if shape is not None:
+                shapes[shape.id] = shape
+        elif ref.mesh_id:
+            mesh = layout.mesh(ref.mesh_id)
+            if mesh is not None:
+                meshes[mesh.id] = mesh
+    entries = [ObjectEntry("shape", s, s.bounding_box()) for s in shapes.values()]
+    entries += [ObjectEntry("mesh", m, m.bounding_box_world()) for m in meshes.values()]
+    return entries
+
+
+def align_objects(layout: Layout, refs: list[Ref] | set[Ref], mode: str) -> int:
+    if mode not in ALIGN_MODES:
+        raise ValueError(f"unknown align mode: {mode}")
+    entries = selected_objects(layout, refs)
+    if len(entries) < 2:
+        return 0
+    x0 = min(e.bounds[0] for e in entries)
+    y0 = min(e.bounds[1] for e in entries)
+    x1 = max(e.bounds[2] for e in entries)
+    y1 = max(e.bounds[3] for e in entries)
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    changed = 0
+    for entry in entries:
+        a, b, c, d = entry.bounds
+        dx = dy = 0.0
+        if mode == "left":
+            dx = x0 - a
+        elif mode == "right":
+            dx = x1 - c
+        elif mode == "hcenter":
+            dx = cx - (a + c) / 2.0
+        elif mode == "top":
+            dy = y1 - d
+        elif mode == "bottom":
+            dy = y0 - b
+        elif mode == "vcenter":
+            dy = cy - (b + d) / 2.0
+        if abs(dx) > 1e-9 or abs(dy) > 1e-9:
+            move_object(entry.obj, dx, dy)
+            changed += 1
+    return changed
+
+
+def distribute_objects(layout: Layout, refs: list[Ref] | set[Ref], axis: str = "horizontal") -> int:
+    if axis not in ("horizontal", "vertical"):
+        raise ValueError(f"unknown axis: {axis}")
+    entries = selected_objects(layout, refs)
+    if len(entries) < 3:
+        return 0
+    if axis == "horizontal":
+        entries.sort(key=lambda e: e.bounds[0])
+        span_start = min(e.bounds[0] for e in entries)
+        span_end = max(e.bounds[2] for e in entries)
+        sizes = [e.bounds[2] - e.bounds[0] for e in entries]
+        start_index, end_index = 0, 2
+    else:
+        entries.sort(key=lambda e: e.bounds[1])
+        span_start = min(e.bounds[1] for e in entries)
+        span_end = max(e.bounds[3] for e in entries)
+        sizes = [e.bounds[3] - e.bounds[1] for e in entries]
+        start_index, end_index = 1, 3
+    gap = (span_end - span_start - sum(sizes)) / (len(entries) - 1)
+    cursor = span_start
+    changed = 0
+    for entry, size in zip(entries, sizes):
+        target = cursor
+        current = entry.bounds[start_index]
+        delta = target - current
+        if abs(delta) > 1e-9:
+            if axis == "horizontal":
+                move_object(entry.obj, delta, 0.0)
+            else:
+                move_object(entry.obj, 0.0, delta)
+            changed += 1
+        cursor += size + gap
+    return changed
+
+
+def _mirror_shape(shape: Shape, axis: str, coordinate: float) -> None:
+    data = shape.to_dict()
+    params = data["params"]
+    points = params.get("points")
+    if isinstance(points, list) and points:
+        params["points"] = [
+            [-(p[0]), p[1]] if axis == "x" else [p[0], -(p[1])] for p in points
+        ]
+    offset = params.get("anchor_offset")
+    if isinstance(offset, list) and len(offset) == 2:
+        params["anchor_offset"] = (
+            [-offset[0], offset[1]] if axis == "x" else [offset[0], -offset[1]]
+        )
+    anchor = str(data.get("anchor", "center"))
+    data["anchor"] = (_X_ANCHORS if axis == "x" else _Y_ANCHORS).get(anchor, anchor)
+    if axis == "x":
+        data["pos"][0] = 2.0 * coordinate - float(data["pos"][0])
+    else:
+        data["pos"][1] = 2.0 * coordinate - float(data["pos"][1])
+    data["rotation"] = (-float(data.get("rotation", 0.0))) % 360.0
+    if data.get("type") == "arc":
+        start = float(params.get("start", 0.0))
+        end = float(params.get("end", 90.0))
+        if axis == "x":
+            a, b = (180.0 - end) % 360.0, (180.0 - start) % 360.0
+        else:
+            a, b = (-end) % 360.0, (-start) % 360.0
+        params["start"], params["end"] = (a, b) if a <= b else (b, a)
+    updated = Shape.from_dict(data)
+    shape.params = updated.params
+    shape.anchor = updated.anchor
+    shape.pos = updated.pos
+    shape.rotation = updated.rotation
+
+
+def mirror_objects(layout: Layout, refs: list[Ref] | set[Ref], axis: str = "x") -> int:
+    """Mirror selected shapes about the selection bounding-box centre."""
+    if axis not in MIRROR_AXES:
+        raise ValueError(f"unknown mirror axis: {axis}")
+    entries = selected_objects(layout, refs)
+    shapes = [e.obj for e in entries if e.kind == "shape"]
+    if len(shapes) < 1:
+        return 0
+    box = _union_bounds([e for e in entries if e.kind == "shape"])
+    coordinate = (box[0] + box[2]) / 2.0 if axis == "x" else (box[1] + box[3]) / 2.0
+    for shape in shapes:
+        _mirror_shape(shape, axis, coordinate)
+    return len(shapes)
+
+
+_SCALE_KEYS = ("w", "h", "r", "rx", "ry")
+
+
+def scale_objects(layout: Layout, refs: list[Ref] | set[Ref], factor: float,
+                  center: Vec2 | None = None) -> int:
+    """Uniformly scale selected shapes about their common centre."""
+    if factor <= 0.0:
+        raise ValueError("scale factor must be positive")
+    entries = selected_objects(layout, refs)
+    shapes = [e.obj for e in entries if e.kind == "shape"]
+    if not shapes:
+        return 0
+    if center is None:
+        box = _union_bounds([e for e in entries if e.kind == "shape"])
+        center = Vec2((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0)
+    for shape in shapes:
+        data = shape.to_dict()
+        for key in _SCALE_KEYS:
+            if key in data["params"]:
+                data["params"][key] = float(data["params"][key]) * factor
+        points = data["params"].get("points")
+        if isinstance(points, list):
+            data["params"]["points"] = [[float(p[0]) * factor, float(p[1]) * factor] for p in points]
+        offset = data["params"].get("anchor_offset")
+        if isinstance(offset, list) and len(offset) == 2:
+            data["params"]["anchor_offset"] = [float(offset[0]) * factor, float(offset[1]) * factor]
+        data["pos"][0] = center.x + (float(data["pos"][0]) - center.x) * factor
+        data["pos"][1] = center.y + (float(data["pos"][1]) - center.y) * factor
+        updated = Shape.from_dict(data)
+        shape.params = updated.params
+        shape.pos = updated.pos
+        shape.rotation = updated.rotation
+    return len(shapes)

@@ -1,118 +1,84 @@
-"""Safe numeric expression evaluation used by spin boxes.
+"""Safe arithmetic expression evaluation for numeric input fields.
 
-Only a small AST whitelist is accepted.  ``eval``/``exec`` are never used.
+Only numbers, parentheses, unary +/- and the operators + - * / // % ** are
+accepted.  Nothing is evaluated with ``eval``/``exec``; the AST is walked
+explicitly, so a pasted formula can never call functions or touch globals.
 """
 
 from __future__ import annotations
 
 import ast
 import math
-from typing import Mapping
+import operator
+
+_BIN_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+}
+_UNARY_OPS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+_MAX_EXPRESSION = 200
+_MAX_POWER = 12.0
 
 
 class ExpressionError(ValueError):
-    pass
+    """Raised when a formula is invalid or outside the allowed subset."""
 
 
-_ALLOWED_FUNCTIONS = {
-    "sqrt": math.sqrt,
-    "sin": math.sin,
-    "cos": math.cos,
-    "tan": math.tan,
-    "asin": math.asin,
-    "acos": math.acos,
-    "atan": math.atan,
-    "log": math.log,
-    "log10": math.log10,
-    "exp": math.exp,
-    "abs": abs,
-    "min": min,
-    "max": max,
-    "round": round,
-    "floor": math.floor,
-    "ceil": math.ceil,
-}
-
-_CONSTANTS = {"pi": math.pi, "e": math.e, "tau": math.tau}
-
-_MAX_LENGTH = 200
-_MAX_NODES = 100
-_MAX_EXPONENT = 12.0
-
-
-def _eval_node(node: ast.AST, variables: Mapping[str, float]) -> float:
+def _eval(node: ast.AST) -> float:
     if isinstance(node, ast.Expression):
-        return _eval_node(node.body, variables)
+        return _eval(node.body)
     if isinstance(node, ast.Constant):
         if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
-            raise ExpressionError("only numeric constants are allowed")
+            raise ExpressionError("only numbers are allowed")
         return float(node.value)
     if isinstance(node, ast.BinOp):
-        left = _eval_node(node.left, variables)
-        right = _eval_node(node.right, variables)
-        if isinstance(node.op, ast.Add):
-            return left + right
-        if isinstance(node.op, ast.Sub):
-            return left - right
-        if isinstance(node.op, ast.Mult):
-            return left * right
-        if isinstance(node.op, ast.Div):
-            if abs(right) < 1e-15:
-                raise ExpressionError("division by zero")
-            return left / right
-        if isinstance(node.op, ast.Pow):
-            if abs(right) > _MAX_EXPONENT:
-                raise ExpressionError("exponent is too large")
-            return left**right
-        if isinstance(node.op, ast.Mod):
-            if abs(right) < 1e-15:
-                raise ExpressionError("modulo by zero")
-            return left % right
-        raise ExpressionError("operator not allowed")
-    if isinstance(node, ast.UnaryOp):
-        value = _eval_node(node.operand, variables)
-        if isinstance(node.op, ast.UAdd):
-            return value
-        if isinstance(node.op, ast.USub):
-            return -value
-        raise ExpressionError("operator not allowed")
-    if isinstance(node, ast.Name):
-        if node.id in variables:
-            return float(variables[node.id])
-        if node.id in _CONSTANTS:
-            return _CONSTANTS[node.id]
-        raise ExpressionError(f"unknown name: {node.id}")
-    if isinstance(node, ast.Call):
-        if not isinstance(node.func, ast.Name) or node.func.id not in _ALLOWED_FUNCTIONS:
-            raise ExpressionError("function not allowed")
-        if node.keywords:
-            raise ExpressionError("keyword arguments are not allowed")
-        args = [_eval_node(arg, variables) for arg in node.args]
+        op = _BIN_OPS.get(type(node.op))
+        if op is None:
+            raise ExpressionError("operator not allowed")
+        left = _eval(node.left)
+        right = _eval(node.right)
+        if op is operator.pow and (abs(right) > _MAX_POWER or abs(left) > 1e12):
+            raise ExpressionError("exponent too large")
         try:
-            return float(_ALLOWED_FUNCTIONS[node.func.id](*args))
-        except (TypeError, ValueError) as exc:
-            raise ExpressionError(str(exc)) from exc
-    raise ExpressionError("expression is not allowed")
+            value = float(op(left, right))
+        except ZeroDivisionError as exc:
+            raise ExpressionError("division by zero") from exc
+        if not math.isfinite(value):
+            raise ExpressionError("result is not finite")
+        return value
+    if isinstance(node, ast.UnaryOp):
+        op = _UNARY_OPS.get(type(node.op))
+        if op is None:
+            raise ExpressionError("operator not allowed")
+        return float(op(_eval(node.operand)))
+    raise ExpressionError("expression not allowed")
 
 
-def evaluate_expression(text: str, variables: Mapping[str, float] | None = None) -> float:
-    """Evaluate *text* and return a finite float.
-
-    Raises :class:`ExpressionError` for anything outside the whitelist.
-    """
-    source = (text or "").strip()
+def evaluate(text: str) -> float:
+    """Evaluate a small arithmetic expression and return a finite float."""
+    source = str(text).strip()
     if not source:
         raise ExpressionError("empty expression")
-    if len(source) > _MAX_LENGTH:
-        raise ExpressionError("expression is too long")
+    if len(source) > _MAX_EXPRESSION:
+        raise ExpressionError("expression too long")
     try:
         tree = ast.parse(source, mode="eval")
     except SyntaxError as exc:
-        raise ExpressionError("invalid expression") from exc
-    nodes = list(ast.walk(tree))
-    if len(nodes) > _MAX_NODES:
-        raise ExpressionError("expression is too complex")
-    value = _eval_node(tree, variables or {})
+        raise ExpressionError(str(exc)) from exc
+    value = _eval(tree)
     if not math.isfinite(value):
         raise ExpressionError("result is not finite")
     return value
+
+
+def evaluate_or(text: str, default: float) -> float:
+    """Return ``default`` instead of raising when the formula is invalid."""
+    try:
+        return evaluate(text)
+    except (ExpressionError, ValueError, TypeError):
+        return default

@@ -83,6 +83,7 @@ class Mesh:
     refinement: dict[str, int] = field(default_factory=dict)
     topology_revision: int = 0
     group_id: str | None = None
+    show_triangulation: bool = False
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -463,6 +464,7 @@ class Mesh:
             "refinement": copy.deepcopy(self.refinement),
             "topology_revision": self.topology_revision,
             "group_id": self.group_id,
+            "show_triangulation": self.show_triangulation,
         }
 
     @classmethod
@@ -485,7 +487,25 @@ class Mesh:
             refinement=copy.deepcopy(data.get("refinement") or {}),
             topology_revision=int(data.get("topology_revision", 0)),
             group_id=data.get("group_id"),
+            show_triangulation=bool(data.get("show_triangulation", False)),
         )
+
+    def triangles(self) -> list[tuple[Vec2, Vec2, Vec2]]:
+        """Return two alternating triangles per cell, in world coordinates."""
+        result: list[tuple[Vec2, Vec2, Vec2]] = []
+        for j in range(self.ny):
+            for i in range(self.nx):
+                p00 = self.node_world(i, j)
+                p10 = self.node_world(i + 1, j)
+                p01 = self.node_world(i, j + 1)
+                p11 = self.node_world(i + 1, j + 1)
+                if (i + j) % 2:
+                    result.append((p00, p10, p11))
+                    result.append((p00, p11, p01))
+                else:
+                    result.append((p00, p10, p01))
+                    result.append((p10, p11, p01))
+        return result
 
     # -- hit testing --------------------------------------------------
     def hit_test_local(

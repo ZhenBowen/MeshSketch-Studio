@@ -6,7 +6,9 @@ from typing import Callable
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
+from ..widgets import MathDoubleSpinBox
 from PySide6.QtWidgets import (
+    QCheckBox,
     QColorDialog,
     QComboBox,
     QDockWidget,
@@ -114,7 +116,7 @@ class PropertiesPanel(QDockWidget):
         step: float = 1.0,
         apply=None,
     ) -> QDoubleSpinBox:
-        spin = QDoubleSpinBox(parent)
+        spin = MathDoubleSpinBox(parent)
         spin.setRange(minimum, maximum)
         spin.setDecimals(decimals)
         spin.setSingleStep(step)
@@ -169,6 +171,12 @@ class PropertiesPanel(QDockWidget):
         self._dspin(parent, form, self.tr("property.origin_x"), mesh.origin.x, -1e9, 1e9, 3, 1.0, lambda value: self._apply("Mesh origin", lambda: mesh.set_origin(Vec2(value, mesh.origin.y), preserve="origin")))
         self._dspin(parent, form, self.tr("property.origin_y"), mesh.origin.y, -1e9, 1e9, 3, 1.0, lambda value: self._apply("Mesh origin", lambda: mesh.set_origin(Vec2(mesh.origin.x, value), preserve="origin")))
         self._dspin(parent, form, self.tr("property.rotation"), mesh.rotation, -360, 360, 2, 1.0, lambda value: self._apply("Mesh rotation", lambda: mesh.set_rotation(value)))
+        triangulate = QCheckBox(parent)
+        triangulate.setChecked(bool(mesh.show_triangulation))
+        triangulate.toggled.connect(
+            lambda checked: self._apply("Triangulation", lambda: setattr(mesh, "show_triangulation", bool(checked)))
+        )
+        form.addRow(self.tr("property.triangulation"), triangulate)
 
         counts = QLabel(self.tr("property.counts", cells=mesh.cell_count, nodes=mesh.node_count, edges=mesh.edge_count), parent)
         counts.setProperty("hint", True)

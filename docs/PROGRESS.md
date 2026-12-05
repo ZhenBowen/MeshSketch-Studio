@@ -3,7 +3,9 @@
 Status legend: **[x]** implemented and covered by tests, **[~]** implemented but
 not yet fully verified or partial, **[ ]** pending.
 
-Milestone v0.1.0 covers phases 0–2 (environment, architecture, canvas, mesh).
+Milestone v0.1.0 covers phases 0–2 (environment, architecture, canvas, mesh);
+v0.2.0 added annotations/presets and v0.3.0 added transform operations,
+expressions and triangular split display.
 
 ## Phase 0 — Environment and skeleton [x]
 
@@ -35,7 +37,8 @@ Milestone v0.1.0 covers phases 0–2 (environment, architecture, canvas, mesh).
 - MESH-03: count and plate strategies in the mesh dialog.
 - MESH-04: origin/rotation/count/cell-size edits, `topology_revision`.
 - MESH-05: mesh styles (fill, line, outer border, nodes, numbering).
-- MESH-06: local refinement (2×/3×) rendered and marked; triangle split **[ ]**.
+- MESH-06: local refinement (2×/3×) rendered and marked.
+- MESH-07: triangular split display **[x]** with alternating diagonals and toggle.
 - NFR: no per-element QGraphicsItems; 1000 × 1000 model creation is cheap.
 
 ## Phase 3 — Geometry [x]
@@ -46,6 +49,7 @@ Milestone v0.1.0 covers phases 0–2 (environment, architecture, canvas, mesh).
 - GEO-02 nine-point anchors with keep-world-position behaviour.
 - Transform: **[x]** move, rotate around arbitrary centre, scale via resize handles
   (select-tool handle press switches tool), duplicate/copy/cut/paste with fresh IDs.
+- Align/distribute/mirror/uniform scale: **[x]** via the Transform menu.
 
 ## Phase 4 — Selection and highlight [x]
 
@@ -72,7 +76,7 @@ Milestone v0.1.0 covers phases 0–2 (environment, architecture, canvas, mesh).
 - Autosave manager with configurable interval and backup pruning.
 - General/Canvas/Files/Export settings tab; full 14-category searchable dialog
   is **[ ]**.
-- Safe arithmetic expressions in numeric fields: **[ ]**.
+- Safe arithmetic expressions in numeric fields: **[x]** (`20*5`, `100/3`).
 
 ## Phase 7 — Export [x]
 

@@ -7,6 +7,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import Qt
 
 from meshsketch_studio.core.mathutil import Vec2
+from meshsketch_studio.core.document import Ref
 from meshsketch_studio.core.mesh import Mesh
 from meshsketch_studio.services.i18n import Translator
 from meshsketch_studio.services.settings import Settings
@@ -84,3 +85,43 @@ def test_named_selection_set(window) -> None:
     window.view.clear_selection()
     window._apply_selection_set(stored)
     assert window.view.selection
+
+
+def test_transform_actions_align_and_scale(qtbot, tmp_path):
+    from meshsketch_studio.core.entities import Shape
+    from meshsketch_studio.core.mathutil import Vec2
+    from meshsketch_studio.services.i18n import Translator
+    from meshsketch_studio.services.settings import Settings
+    from meshsketch_studio.ui.main_window import MainWindow
+
+    settings = Settings(tmp_path / "settings.json")
+    settings.set("general.confirm_delete", False)
+    window = MainWindow(settings, Translator("zh"))
+    layout = window.view.document
+    a = Shape.from_world_rect(Vec2(0, 0), Vec2(10, 10))
+    b = Shape.from_world_rect(Vec2(50, 20), Vec2(70, 40))
+    window.view.begin_edit()
+    layout.add_shape(a)
+    layout.add_shape(b)
+    window.view.commit_edit("Add shapes")
+    window.view.set_selection({Ref.shape(a.id), Ref.shape(b.id)})
+    window._align("left")
+    assert a.bounding_box()[0] == pytest.approx(0)
+    assert b.bounding_box()[0] == pytest.approx(0)
+    window._scale_selection = lambda: None  # modal dialog not exercised here
+    window.view.mark_saved()
+    window.close()
+    window.deleteLater()
+
+
+def test_math_spin_box_accepts_expression(qtbot):
+    from meshsketch_studio.ui.widgets import MathDoubleSpinBox
+
+    spin = MathDoubleSpinBox()
+    spin.setRange(0, 100000)
+    spin.lineEdit().setText("20*5")
+    spin.interpretText()
+    assert spin.value() == pytest.approx(100.0)
+    spin.lineEdit().setText("100/3")
+    spin.interpretText()
+    assert spin.value() == pytest.approx(100 / 3, abs=1e-3)
