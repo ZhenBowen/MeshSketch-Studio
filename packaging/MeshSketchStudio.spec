@@ -11,7 +11,7 @@ the user's Python environment.
 
 from pathlib import Path
 
-SPEC_DIR = Path(SPECPATH).resolve().parent
+SPEC_DIR = Path(SPECPATH).resolve()
 ROOT = SPEC_DIR.parent
 
 block_cipher = None

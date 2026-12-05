@@ -7,7 +7,7 @@ Platform: Windows, offscreen Qt platform for automated GUI tests
 ## Result
 
 ```
-67 passed
+75 passed
 ```
 
 Command:
@@ -28,6 +28,7 @@ Command:
 | GUI main window | 10 | dock areas, add/delete/undo, Y-up transform, language switch |
 | GUI canvas | 6 | create rect, move + undo, rubber band, grid hover through shape, resize handle, all annotation kinds |
 | GUI workspace | 2 | workspace presets hide/show chrome, named selection sets restore selection |
+| GUI view mapping / performance | 2 | Y-up world round-trip, 300×300 render under 3 s |
 | Transform / expressions | 10 | align/distribute/mirror/scale, AST expression evaluator |
 | Checks | 3 | measurement, overlap and out-of-plate checks |
 | Dialogs | 4 | settings categories/search, command-palette favourites, export presets |

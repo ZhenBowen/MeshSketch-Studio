@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QDockWidget,
     QDoubleSpinBox,
     QFormLayout,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
@@ -211,12 +212,35 @@ class PropertiesPanel(QDockWidget):
             )
             form.addRow(self.tr(key), box)
 
+        refine_widget = QWidget(parent)
+        refine_row = QHBoxLayout(refine_widget)
+        refine_row.setContentsMargins(0, 0, 0, 0)
+        for label, factor in (("2×2", 2), ("3×3", 3)):
+            button = QPushButton(label, refine_widget)
+            button.clicked.connect(lambda _c=False, f=factor: self._refine_mesh(mesh, f))
+            refine_row.addWidget(button)
+        reset = QPushButton(self.tr("property.reset_refinement"), refine_widget)
+        reset.clicked.connect(lambda: self._apply("Reset refinement", lambda: mesh.reset_refinement()))
+        refine_row.addWidget(reset)
+        form.addRow(self.tr("property.refine"), refine_widget)
+
         counts = QLabel(self.tr("property.counts", cells=mesh.cell_count, nodes=mesh.node_count, edges=mesh.edge_count), parent)
         counts.setProperty("hint", True)
         outer.addWidget(counts)
         limits = QLabel(f"W × H = {mesh.width:.3f} × {mesh.height:.3f} mm", parent)
         limits.setProperty("hint", True)
         outer.addWidget(limits)
+
+    def _refine_mesh(self, mesh: Mesh, factor: int) -> None:
+        cells = [
+            (ref.i, ref.j)
+            for ref in self.view.selection
+            if ref.kind == "cell" and ref.mesh_id == mesh.id
+        ]
+        if not cells:
+            self.view.statusMessage.emit(self.tr("status.refine_select_cells"))
+            return
+        self._apply("Refine mesh", lambda: mesh.refine(cells, factor))
 
     # ------------------------------------------------------------------
     def _build_shape(self, parent: QWidget, outer: QVBoxLayout, shape: Shape) -> None:

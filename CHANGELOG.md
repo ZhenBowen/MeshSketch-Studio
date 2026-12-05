@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.0] - 2026-12-05
+
+### Added
+
+- Local-refinement controls in the mesh properties panel (2×2, 3×3, reset).
+- PDF vector validation, transparent-PNG alpha check, JPG/TIFF loading checks
+  and DXF EOF validation.
+- 300 × 300 render performance guard and world/view coordinate round-trip test.
+- `docs/ACCEPTANCE.md`: honest A01–A45 matrix with evidence and remaining gaps.
+- PyInstaller onedir build verified (packaged EXE starts on Windows).
+
+### Changed
+
+- Test suite grown from 67 to 75 tests.
+- Fixed PyInstaller spec root resolution (spec directory handling).
+
 ## [0.4.0] - 2026-12-05
 
 ### Added

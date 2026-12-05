@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from meshsketch_studio.core.document import Document
+from meshsketch_studio.core.document import Document, Project
 from meshsketch_studio.core.entities import Shape
 from meshsketch_studio.core.mathutil import Vec2
 from meshsketch_studio.core.mesh import Mesh
@@ -92,3 +92,34 @@ def test_autosave_prunes(tmp_path: Path) -> None:
         manager.save(project, Path(f"doc{index}.msketch"))
     files = manager.list_files("doc3")
     assert len(files) <= 2
+
+
+def test_project_roundtrip_keeps_ids_layers_annotations_and_sets(tmp_path) -> None:
+    from meshsketch_studio.core.document import Annotation, HighlightGroup, Ref, SelectionSet
+    from meshsketch_studio.core.style import AnnotationStyle
+    from meshsketch_studio.core.ids import new_id
+    from meshsketch_studio.core.mathutil import Vec2
+    from meshsketch_studio.core.mesh import Mesh
+    from meshsketch_studio.services import persistence
+
+    project = Project()
+    layout = project.active_layout
+    mesh = Mesh(nx=3, ny=2, dx=10, dy=10, name="Rotated", rotation=90.0)
+    layout.add_mesh(mesh)
+    annotation = Annotation(id=new_id("an"), kind="text", text="A", pos=Vec2(5, 5),
+                            style=AnnotationStyle(font_size=12))
+    layout.add_annotation(annotation)
+    mesh_ref = Ref.mesh(mesh.id)
+    layout.highlights.append(HighlightGroup(id=new_id("hg"), name="Red", color="#FF0000",
+                                            refs=[mesh_ref]))
+    layout.selection_sets.append(SelectionSet(id=new_id("ss"), name="Set 1", refs=[mesh_ref]))
+    path = tmp_path / "full.msketch"
+    persistence.save_project(project, path)
+    loaded = persistence.load_project(path).project
+    original = layout.to_dict()
+    restored = loaded.active_layout.to_dict()
+    assert restored["meshes"][0]["id"] == mesh.id
+    assert restored["meshes"][0]["rotation"] == 90.0
+    assert restored["annotations"][0]["id"] == annotation.id
+    assert Ref.from_dict(restored["selection_sets"][0]["refs"][0]).mesh_id == mesh.id
+    assert original["layers"][0]["id"] == restored["layers"][0]["id"]

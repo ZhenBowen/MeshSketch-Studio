@@ -6,7 +6,9 @@ not yet fully verified or partial, **[ ]** pending.
 Milestone v0.1.0 covers phases 0–2 (environment, architecture, canvas, mesh);
 v0.2.0 added annotations/presets, v0.3.0 added transform operations,
 expressions and triangular split display, and v0.4.0 added the searchable
-preferences centre, command favourites, mesh style editing and export presets.
+preferences centre, command favourites, mesh style editing and export presets;
+v0.5.0 adds refinement controls, packaging verification and the A01–A45
+acceptance matrix.
 
 ## Phase 0 — Environment and skeleton [x]
 

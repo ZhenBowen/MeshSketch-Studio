@@ -68,3 +68,41 @@ def test_dxf_entities(tmp_path: Path) -> None:
     text = target.read_text(encoding="utf-8")
     assert text.startswith("0\nSECTION")
     assert "LWPOLYLINE" in text or "LINE" in text
+
+
+def test_pdf_is_vector_document(tmp_path: Path, qapp) -> None:
+    layout = _layout()
+    target = tmp_path / "out.pdf"
+    export_document(layout, ExportOptions(fmt="pdf", path=str(target), dpi=300),
+                    _paint_factory(layout, 300 / 25.4))
+    data = target.read_bytes()
+    assert data.startswith(b"%PDF")
+    assert len(data) > 1500
+
+
+def test_transparent_png_keeps_alpha(tmp_path: Path, qapp) -> None:
+    layout = _layout()
+    target = tmp_path / "transparent.png"
+    options = ExportOptions(fmt="png", path=str(target), dpi=150, transparent=True, margin_mm=10.0)
+    export_document(layout, options, _paint_factory(layout, 150 / 25.4))
+    image = QImage(str(target))
+    assert image.hasAlphaChannel()
+    assert image.pixelColor(1, 1).alpha() == 0
+
+
+def test_raster_formats_load(tmp_path: Path, qapp) -> None:
+    for fmt in ("jpg", "tiff"):
+        layout = _layout()
+        target = tmp_path / f"out.{fmt}"
+        options = ExportOptions(fmt=fmt, path=str(target), dpi=96)
+        result = export_document(layout, options, _paint_factory(layout, 96 / 25.4))
+        image = QImage(str(target))
+        assert not image.isNull()
+        assert (image.width(), image.height()) == (result.width_px, result.height_px)
+
+
+def test_dxf_has_eof(tmp_path: Path) -> None:
+    layout = _layout()
+    target = tmp_path / "out.dxf"
+    export_document(layout, ExportOptions(fmt="dxf", path=str(target)), _paint_factory(layout, 1))
+    assert target.read_text(encoding="utf-8").rstrip().endswith("EOF")

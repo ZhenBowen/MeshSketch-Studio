@@ -69,3 +69,14 @@ def test_clone_new_id() -> None:
     clone = rect.clone()
     assert clone.id != rect.id
     assert clone.bounding_box() == pytest.approx(rect.bounding_box())
+
+
+def test_rotation_about_bottom_left_anchor_a15():
+    shape = Shape.from_world_rect(Vec2(100, 100), Vec2(140, 120), "rect")
+    shape.set_anchor("bottom_left", keep_position=True)
+    assert shape.pos.as_tuple() == (100, 100)
+    shape.rotate_by(90)
+    assert shape.pos.as_tuple() == (100, 100)
+    x0, y0, x1, y1 = shape.bounding_box()
+    assert abs(x0 - 80) < 1e-6 and abs(y0 - 100) < 1e-6
+    assert abs(x1 - 100) < 1e-6 and abs(y1 - 140) < 1e-6
