@@ -1,0 +1,28 @@
+from PySide6.QtGui import QAction, QKeySequence
+
+from meshsketch_studio.services.shortcuts import describe_conflicts, find_shortcut_conflicts
+
+
+def test_no_conflicts_for_distinct_shortcuts(qapp):
+    a = QAction("First")
+    b = QAction("Second")
+    a.setShortcut(QKeySequence("Ctrl+N"))
+    b.setShortcut(QKeySequence("Ctrl+O"))
+    assert find_shortcut_conflicts([a, b]) == {}
+
+
+def test_detects_duplicate_actions_and_reports_labels(qapp):
+    a = QAction("Alpha")
+    b = QAction("Beta")
+    a.setShortcut(QKeySequence("Ctrl+Shift+X"))
+    b.setShortcut(QKeySequence("Ctrl+Shift+X"))
+    conflicts = find_shortcut_conflicts([a, b])
+    assert len(conflicts) == 1
+    text = describe_conflicts(conflicts)
+    assert "Alpha" in text and "Beta" in text
+
+
+def test_same_action_repeated_shortcut_is_not_conflict(qapp):
+    a = QAction("Only")
+    a.setShortcuts([QKeySequence("F5"), QKeySequence("F5")])
+    assert find_shortcut_conflicts([a]) == {}

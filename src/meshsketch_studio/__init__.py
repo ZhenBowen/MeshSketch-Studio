@@ -1,5 +1,5 @@
 """MeshSketch Studio — technical sketch and mesh documentation."""
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 __app_name__ = "MeshSketch Studio"
 __organization__ = "MeshSketch Studio"

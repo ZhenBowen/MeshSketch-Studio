@@ -9,7 +9,9 @@ expressions and triangular split display, and v0.4.0 added the searchable
 preferences centre, command favourites, mesh style editing and export presets;
 v0.5.0 adds refinement controls, packaging verification and the A01–A45
 acceptance matrix; v0.6.0 added arrays/custom crop; v0.7.0 added reference
-clamping and vertex labels; v0.8.0 adds object groups.
+clamping and vertex labels; v0.8.0 added object groups and annotation
+attachment; v0.9.0 adds permanent highlight groups, canvas rulers, a navigator
+minimap, shortcut-conflict reporting and per-page settings revert.
 
 ## Phase 0 — Environment and skeleton [x]
 
@@ -62,6 +64,8 @@ clamping and vertex labels; v0.8.0 adds object groups.
 - Hover/selected/permanent highlight are separate renderer states with colours.
 - Rubber band with Shift add, Alt cycle, 6 px tolerance.
 - Named selection sets: **[x]** save/restore/delete from the Selection menu.
+- Permanent highlight groups: **[x]** colour, add/toggle/delete, saved with the
+  project, drawn independently from the selection overlay.
 - Object groups: **[x]** Ctrl+G / Ctrl+Shift+U, group selection expands on click.
 
 ## Phase 5 — Style, snap, layers, annotation [~]
@@ -72,15 +76,16 @@ clamping and vertex labels; v0.8.0 adds object groups.
 - Layers support six independent flags.
 - Annotations: **[x]** all five kinds are created from the canvas (text/numbering
   click; arrow/dimension/magnifier drag) and edited in the properties panel.
-- Measurement/overlap checks **[ ]**.
+- Measurement/overlap checks: **[x]** bounds measurement, overlapping shapes and
+  outside-plate checks (Geometry → Check geometry).
 
 ## Phase 6 — Settings, i18n, project IO [x]
 
 - JSON settings, zh/en live switch, searchable command palette.
 - `.msketch` save/load, schema version, validation, atomic save, `.bak` backup.
 - Autosave manager with configurable interval and backup pruning.
-- General/Canvas/Files/Export settings tab; full 14-category searchable dialog
-  is **[ ]**.
+- Fourteen-category searchable settings dialog with per-page revert of unsaved
+  edits and JSON-only storage.
 - Safe arithmetic expressions in numeric fields: **[x]** (`20*5`, `100/3`).
 
 ## Phase 7 — Export [x]
@@ -91,12 +96,12 @@ clamping and vertex labels; v0.8.0 adds object groups.
 - DXF R2000 ASCII export.
 - Export dialog with format, path, DPI, extent and margin.
 
-## Phase 8 — Extras [ ]
+## Phase 8 — Extras [~]
 
-- Performance sweep, extra presets, magnifier polish and further annotation
-  dialogs are pending.
+- Rulers, navigator minimap, toolbar/ruler toggles and shortcut-conflict
+  reporting are done. Custom toolbar reordering remains pending.
 
 ## Phase 9 — Packaging and release [~]
 
-- Tests and docs placeholders exist; PyInstaller spec/versioning and release
-  `v1.0.0` are pending.
+- 95 tests, PyInstaller onedir build verified, versions tagged to v0.9.0.
+- Final A01–A45 sweep, packaged smoke test and `v1.0.0` release are pending.

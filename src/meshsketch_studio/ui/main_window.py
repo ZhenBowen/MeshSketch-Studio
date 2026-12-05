@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..core.checks import measure_refs, run_checks
-from ..core.document import Layout, Project, Ref, SelectionSet
+from ..core.document import HighlightGroup, Layout, Project, Ref, SelectionSet
 from ..core.entities import Shape
 from ..core.ids import new_id
 from ..core.mathutil import Vec2
@@ -49,6 +49,7 @@ from .dialogs.mesh_dialog import MeshDialog
 from .dialogs.settings_dialog import SettingsDialog
 from .panels.layers_panel import LayersPanel
 from .panels.project_panel import ProjectPanel
+from .panels.navigator_panel import NavigatorPanel
 from .panels.properties_panel import PropertiesPanel
 from .theme import apply_theme
 
@@ -92,6 +93,10 @@ class MainWindow(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.project_panel)
         self.splitDockWidget(self.project_panel, self.layers_panel, Qt.Orientation.Vertical)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.properties_panel)
+        self.navigator_panel = NavigatorPanel(self.view, self.tr, self)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.navigator_panel)
+        self.tabifyDockWidget(self.properties_panel, self.navigator_panel)
+        self.navigator_panel.hide()
         self.resizeDocks([self.project_panel, self.layers_panel], [330, 260], Qt.Orientation.Vertical)
         self.resizeDocks([self.properties_panel], [310], Qt.Orientation.Horizontal)
 
@@ -99,6 +104,9 @@ class MainWindow(QMainWindow):
         self._actions: dict[str, QAction] = {}
         self._menus: dict[str, object] = {}
         self._build_actions()
+        from ..services.shortcuts import find_shortcut_conflicts
+
+        self._shortcut_conflicts = find_shortcut_conflicts(self._actions.values())
         self._build_menus()
         self._build_toolbar()
         self._build_statusbar()
@@ -153,6 +161,7 @@ class MainWindow(QMainWindow):
                 "grid": {"node": True, "edge": True, "cell": True, "mesh": True},
             },
             "show_status": True,
+            "show_rulers": bool(s.get("canvas.show_rulers", True)),
         }
 
     def _save_canvas_settings(self) -> None:
@@ -236,6 +245,10 @@ class MainWindow(QMainWindow):
         act("action.fit", self.view.zoom_to_fit, "F")
         act("action.zoom_selection", self.view.zoom_to_selection, "Ctrl+Shift+F")
         act("action.canvas_only", self._toggle_canvas_only, "Tab")
+        act("action.toggle_rulers", self._toggle_rulers, checkable=True,
+            checked=bool(self.settings.get("canvas.show_rulers", True)))
+        act("action.toggle_toolbar", self._toggle_toolbar, checkable=True, checked=True)
+        act("action.toggle_navigator", self._toggle_navigator, checkable=True, checked=False)
         act("action.reset_layout", self._apply_default_layout, "Ctrl+Shift+R")
         # Extras
         act("action.settings", self._open_settings, "Ctrl+,")
@@ -252,6 +265,9 @@ class MainWindow(QMainWindow):
             act(f"action.preset.{preset}",
                 lambda _c=False, name=preset: self._apply_preset(name))
         act("action.selection_set_save", self._save_selection_set)
+        act("action.highlight_add", self._highlight_selection)
+        act("action.highlight_clear", self._clear_highlights)
+        act("action.highlight_toggle", self._toggle_highlights)
         act("action.about", self._about)
         act("action.shortcuts", self._show_shortcuts)
         act("action.quick_start", self._show_quick_start)
@@ -331,6 +347,10 @@ class MainWindow(QMainWindow):
         selection.addSeparator()
         selection.addAction(self._actions["action.selection_set_save"])
         self._selection_sets_menu = selection.addMenu(self.tr("menu.selection_sets"))
+        self._highlight_menu = selection.addMenu(self.tr("menu.highlight"))
+        self._highlight_menu.addAction(self._actions["action.highlight_add"])
+        self._highlight_menu.addAction(self._actions["action.highlight_toggle"])
+        self._highlight_menu.addAction(self._actions["action.highlight_clear"])
 
         transform = self._menu(bar, "menu.transform")
         for key in ("tool.select", "tool.resize", "tool.rotate"):
@@ -371,6 +391,9 @@ class MainWindow(QMainWindow):
             view.addAction(dock.toggleViewAction())
         view.addSeparator()
         view.addAction(self._actions["action.canvas_only"])
+        view.addAction(self._actions["action.toggle_rulers"])
+        view.addAction(self._actions["action.toggle_toolbar"])
+        view.addAction(self._actions["action.toggle_navigator"])
         view.addAction(self._actions["action.reset_layout"])
         self._presets_menu = view.addMenu(self.tr("menu.presets"))
         for preset in ("comsol", "full", "mesh", "research", "canvas", "dual"):
@@ -455,8 +478,13 @@ class MainWindow(QMainWindow):
         self.project_panel.setWindowTitle(tr("panel.project"))
         self.layers_panel.setWindowTitle(tr("panel.layers"))
         self.properties_panel.setWindowTitle(tr("panel.properties"))
+        if hasattr(self, "navigator_panel"):
+            self.navigator_panel.setWindowTitle(tr("panel.navigator"))
         self._rebuild_layouts_menu()
         self._rebuild_selection_sets_menu()
+        if getattr(self, "_highlight_menu", None) is not None:
+            self._highlight_menu.setTitle(tr("menu.highlight"))
+        self._rebuild_highlight_menu()
         self._update_objects_label()
 
     # ------------------------------------------------------------------
@@ -1323,6 +1351,20 @@ class MainWindow(QMainWindow):
         self.view.settings["snap_enabled"] = bool(checked)
         self.settings.set("snap.enabled", bool(checked))
 
+    def _toggle_rulers(self, checked: bool) -> None:
+        self.settings.set("canvas.show_rulers", bool(checked))
+        self.view.settings["show_rulers"] = bool(checked)
+        self.view.viewport().update()
+
+    def _toggle_toolbar(self, checked: bool) -> None:
+        self._toolbar.setVisible(bool(checked))
+
+    def _toggle_navigator(self, checked: bool) -> None:
+        self.navigator_panel.setVisible(bool(checked))
+        if checked:
+            self.navigator_panel.raise_()
+            self.navigator_panel.refresh()
+
     def _toggle_canvas_only(self) -> None:
         self._canvas_only = not self._canvas_only
         for dock in (self.project_panel, self.layers_panel, self.properties_panel):
@@ -1422,6 +1464,94 @@ class MainWindow(QMainWindow):
             lambda: self._delete_selection_set(layout.selection_sets[-1])
             if layout.selection_sets else None)
 
+    def _highlight_selection(self) -> None:
+        layout = self.view.document
+        if layout is None:
+            return
+        refs = sorted(
+            self.view.selection,
+            key=lambda r: (r.kind, r.mesh_id, r.shape_id, r.annotation_id, r.i, r.j),
+        )
+        if not refs:
+            self.statusBar().showMessage(self.tr("status.nothing_selected"), 3000)
+            return
+        color = QColorDialog.getColor(
+            QColor(self.settings.get("selection.highlight_color", "#FFC000")),
+            self,
+            self.tr("action.highlight_add"),
+        )
+        if not color.isValid():
+            return
+        self.settings.set("selection.highlight_color", color.name())
+        self.view.begin_edit()
+        group = HighlightGroup(
+            name=layout.unique_name(f"{self.tr('highlight.name')} {len(layout.highlights) + 1}"),
+            color=color.name(),
+            refs=list(refs),
+        )
+        layout.highlights.append(group)
+        self.view.commit_edit("Highlight selection")
+        self._rebuild_highlight_menu()
+        self.statusBar().showMessage(
+            self.tr("status.highlight_added", count=len(refs)), 3000
+        )
+
+    def _clear_highlights(self) -> None:
+        layout = self.view.document
+        if layout is None or not layout.highlights:
+            return
+        self.view.begin_edit()
+        layout.highlights.clear()
+        self.view.commit_edit("Clear highlights")
+        self._rebuild_highlight_menu()
+        self.statusBar().showMessage(self.tr("status.highlight_cleared"), 3000)
+
+    def _toggle_highlights(self) -> None:
+        layout = self.view.document
+        if layout is None or not layout.highlights:
+            return
+        visible = not any(group.visible for group in layout.highlights)
+        for group in layout.highlights:
+            group.visible = visible
+        self.view.viewport().update()
+        self._rebuild_highlight_menu()
+
+    def _rebuild_highlight_menu(self) -> None:
+        menu = self._highlight_menu
+        menu.clear()
+        layout = self.view.document
+        menu.addAction(self._actions["action.highlight_add"])
+        visible = bool(layout and any(g.visible for g in layout.highlights))
+        toggle = menu.addAction(self.tr("action.highlight_hide" if visible else "action.highlight_show"))
+        toggle.triggered.connect(self._toggle_highlights)
+        menu.addAction(self._actions["action.highlight_clear"])
+        if layout and layout.highlights:
+            menu.addSeparator()
+            for group in layout.highlights:
+                label = f"{group.name} ({len(group.refs)})"
+                if not group.visible:
+                    label = f"○ {label}"
+                entry = menu.addAction(label)
+                entry.triggered.connect(
+                    lambda _c=False, g=group: self._highlight_group_visibility(g))
+                remove = menu.addAction(f"  {self.tr('action.highlight_delete')}: {group.name}")
+                remove.triggered.connect(
+                    lambda _c=False, g=group: self._delete_highlight_group(g))
+
+    def _highlight_group_visibility(self, group: HighlightGroup) -> None:
+        group.visible = not group.visible
+        self.view.viewport().update()
+        self._rebuild_highlight_menu()
+
+    def _delete_highlight_group(self, group: HighlightGroup) -> None:
+        layout = self.view.document
+        if layout is None:
+            return
+        self.view.begin_edit()
+        layout.highlights = [g for g in layout.highlights if g.id != group.id]
+        self.view.commit_edit("Delete highlight")
+        self._rebuild_highlight_menu()
+
     def _restore_workspace(self) -> None:
         state = self.settings.get("layout.state_b64", "")
         if state:
@@ -1464,6 +1594,12 @@ class MainWindow(QMainWindow):
             "Ctrl+Shift+R  Reset layout", "Ctrl+K  Command palette", "Ctrl+,  Settings",
             "1 / 2 / 3  Geometry / Grid / All selection filters", "G  Toggle snapping",
         ]
+        if self._shortcut_conflicts:
+            lines.append("")
+            lines.append(self.tr("shortcuts.conflicts"))
+            from ..services.shortcuts import describe_conflicts
+
+            lines.append(describe_conflicts(self._shortcut_conflicts))
         QMessageBox.information(self, self.tr("action.shortcuts"), "\n".join(lines))
 
     def _show_quick_start(self) -> None:
@@ -1504,6 +1640,10 @@ class MainWindow(QMainWindow):
             self.layers_panel.refresh(self.view.document)
             self.properties_panel.refresh(self.view.document, set(self.view.selection))
             self._rebuild_layouts_menu()
+            if getattr(self, "_selection_sets_menu", None) is not None:
+                self._rebuild_selection_sets_menu()
+            if getattr(self, "_highlight_menu", None) is not None:
+                self._rebuild_highlight_menu()
             self._update_objects_label()
             self._update_title()
         finally:

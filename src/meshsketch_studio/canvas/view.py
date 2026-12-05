@@ -6,7 +6,7 @@ import math
 from typing import Iterable
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QCursor, QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPen, QTransform
+from PySide6.QtGui import QColor, QCursor, QFont, QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import QFrame, QGraphicsScene, QGraphicsView, QMenu
 
 from ..core.document import Document, Ref
@@ -541,6 +541,78 @@ class CanvasView(QGraphicsView):
                 self._preview(painter, self.pixels_per_mm)
             except Exception:
                 pass
+        if self.settings.get("show_rulers", True):
+            self._draw_rulers(painter)
+
+    @staticmethod
+    def _ruler_step(scale: float, target_px: float = 72.0) -> float:
+        raw = max(target_px / max(scale, 1e-9), 1e-6)
+        magnitude = 10.0 ** math.floor(math.log10(raw))
+        for factor in (1.0, 2.0, 5.0, 10.0):
+            step = factor * magnitude
+            if step >= raw:
+                return step
+        return 10.0 * magnitude
+
+    def _draw_rulers(self, painter: QPainter) -> None:
+        """Draw fixed screen-space rulers along the top and left edges."""
+        viewport = self.viewport().rect()
+        width, height = viewport.width(), viewport.height()
+        if width < 90 or height < 90:
+            return
+        size = 22
+        painter.save()
+        painter.resetTransform()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        bg = QColor(self.theme.get("ruler_bg", "#F2F5FA"))
+        fg = QColor(self.theme.get("ruler_fg", "#5B6577"))
+        painter.fillRect(QRectF(0, 0, width, size), bg)
+        painter.fillRect(QRectF(0, 0, size, height), bg)
+        painter.fillRect(QRectF(0, 0, size, size), bg.darker(104))
+        pen = QPen(fg, 1)
+        painter.setPen(pen)
+        painter.drawLine(QPointF(0, size), QPointF(width, size))
+        painter.drawLine(QPointF(size, 0), QPointF(size, height))
+        font = QFont("Segoe UI", 7)
+        painter.setFont(font)
+        scale = max(self.pixels_per_mm, 1e-9)
+        step = self._ruler_step(scale)
+        decimals = 0 if step >= 1.0 else 1
+        # horizontal ruler
+        left = self.mapToScene(QPoint(size, size)).x()
+        right = self.mapToScene(QPoint(width, size)).x()
+        start = math.floor(left / step) * step
+        value = start
+        while value <= right + step * 0.01:
+            px = self.mapFromScene(QPointF(value, 0)).x()
+            if size < px < width:
+                painter.drawLine(QPointF(px, size - 5), QPointF(px, size))
+                painter.drawText(QRectF(px - 26, 2, 52, 12),
+                                 Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+                                 f"{value:.{decimals}f}")
+            value += step
+        # vertical ruler
+        y_a = self.mapToScene(QPoint(size, size)).y()
+        y_b = self.mapToScene(QPoint(size, height)).y()
+        low, high = sorted((y_a, y_b))
+        start = math.ceil(low / step) * step
+        value = start
+        while value <= high + step * 0.01:
+            py = self.mapFromScene(QPointF(0, value)).y()
+            if size < py < height:
+                painter.drawLine(QPointF(size - 5, py), QPointF(size, py))
+                painter.drawText(QRectF(0, py - 6, size - 4, 12),
+                                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                                 f"{value:.{decimals}f}")
+            value += step
+        # origin marker
+        origin = self.mapFromScene(QPointF(0.0, 0.0))
+        painter.setPen(QPen(QColor(self.theme.get("selection", "#2F80ED")), 1))
+        if 0 <= origin.x() <= width:
+            painter.drawLine(QPointF(origin.x(), 0), QPointF(origin.x(), size))
+        if 0 <= origin.y() <= height:
+            painter.drawLine(QPointF(0, origin.y()), QPointF(size, origin.y()))
+        painter.restore()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)

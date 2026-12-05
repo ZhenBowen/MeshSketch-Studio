@@ -56,3 +56,17 @@ def test_settings_dialog_values_roundtrip(tmp_path) -> None:
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["general.language"] == values["language"]
     assert not (tmp_path / "windows.ini").exists()
+
+
+def test_settings_dialog_resets_current_page(qtbot) -> None:
+    from PySide6.QtWidgets import QCheckBox
+
+    dialog = SettingsDialog(Translator("en"), {})
+    qtbot.addWidget(dialog)
+    page = dialog.pages[0][1]
+    boxes = page.findChildren(QCheckBox)
+    assert boxes
+    original = boxes[0].isChecked()
+    boxes[0].setChecked(not original)
+    dialog._reset_current_page()
+    assert boxes[0].isChecked() is original

@@ -261,3 +261,33 @@ def test_attach_annotation_action_and_follow(window):
     window.view.set_selection({Ref.annotation(annotation.id)})
     window._detach_annotation()
     assert annotation.attach is None
+
+
+def test_highlight_selection_creates_and_clears_group(window, monkeypatch):
+    from PySide6.QtGui import QColor
+
+    from meshsketch_studio.core.document import Ref
+    from meshsketch_studio.core.entities import Shape
+    from meshsketch_studio.core.mathutil import Vec2
+
+    shape = Shape.from_world_rect(Vec2(0, 0), Vec2(30, 20))
+    window.view.document.add_shape(shape)
+    window.view.set_selection({Ref.shape(shape.id)})
+    monkeypatch.setattr(
+        "meshsketch_studio.ui.main_window.QColorDialog.getColor",
+        lambda *args, **kwargs: QColor("#FFC000"),
+    )
+    window._highlight_selection()
+    layout = window.view.document
+    assert len(layout.highlights) == 1
+    group = layout.highlights[0]
+    assert group.color == "#ffc000"
+    assert group.refs == [Ref.shape(shape.id)]
+
+    window._toggle_highlights()
+    assert group.visible is False
+    window._toggle_highlights()
+    assert group.visible is True
+
+    window._clear_highlights()
+    assert layout.highlights == []

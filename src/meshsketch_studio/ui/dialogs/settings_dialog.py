@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPlainTextEdit,
+    QPushButton,
     QScrollArea,
     QSpinBox,
     QStackedWidget,
@@ -79,6 +80,7 @@ class SettingsDialog(QDialog):
         self.category_list.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.category_list.setCurrentRow(0)
         self.search.textChanged.connect(self._filter)
+        self._page_snapshots = [self._snapshot(page) for _title, page in self.pages]
 
         hint = QLabel(tr("settings.storage_hint"), self)
         hint.setWordWrap(True)
@@ -88,6 +90,9 @@ class SettingsDialog(QDialog):
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self
         )
+        reset_page = QPushButton(tr("settings.reset_page"), self)
+        reset_page.clicked.connect(self._reset_current_page)
+        buttons.addButton(reset_page, QDialogButtonBox.ButtonRole.ResetRole)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
@@ -95,6 +100,39 @@ class SettingsDialog(QDialog):
     # ------------------------------------------------------------------
     # Page construction helpers
     # ------------------------------------------------------------------
+    def _snapshot(self, page: QWidget) -> list[tuple[QWidget, object]]:
+        snapshot: list[tuple[QWidget, object]] = []
+        for widget in page.findChildren(QWidget):
+            if isinstance(widget, QCheckBox):
+                snapshot.append((widget, widget.isChecked()))
+            elif isinstance(widget, QComboBox):
+                snapshot.append((widget, widget.currentIndex()))
+            elif isinstance(widget, QDoubleSpinBox):
+                snapshot.append((widget, widget.value()))
+            elif isinstance(widget, QSpinBox):
+                snapshot.append((widget, widget.value()))
+            elif isinstance(widget, QLineEdit):
+                snapshot.append((widget, widget.text()))
+            elif isinstance(widget, QPlainTextEdit):
+                snapshot.append((widget, widget.toPlainText()))
+        return snapshot
+
+    def _reset_current_page(self) -> None:
+        index = self.stack.currentIndex()
+        if not (0 <= index < len(self._page_snapshots)):
+            return
+        for widget, value in self._page_snapshots[index]:
+            if isinstance(widget, QCheckBox):
+                widget.setChecked(bool(value))
+            elif isinstance(widget, QComboBox):
+                widget.setCurrentIndex(int(value))
+            elif isinstance(widget, (QSpinBox, QDoubleSpinBox)):
+                widget.setValue(value)
+            elif isinstance(widget, QLineEdit):
+                widget.setText(str(value))
+            elif isinstance(widget, QPlainTextEdit):
+                widget.setPlainText(str(value))
+
     def _page(self, label: str = "") -> tuple[QWidget, QFormLayout]:
         page = QWidget(self)
         outer = QVBoxLayout(page)

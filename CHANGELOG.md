@@ -1,16 +1,24 @@
 # Changelog
 
-## [Unreleased]
+## [0.9.0] - 2026-12-05
 
 ### Added
 
+- Permanent highlight groups (Selection → Highlight): pick a colour, highlight
+  nodes, edges, cells, shapes or meshes, toggle visibility, and delete groups.
+  Highlights are saved with the project and drawn independently from selection.
 - Annotations can be attached to a shape or mesh (Annotation menu, or the
   Properties panel). Attached annotations follow the object when it moves and
   keep their offset; detaching leaves them where they are.
+- Screen-space millimetre rulers on the canvas (toggle in View), a navigator
+  minimap with a clickable viewport rectangle, and quick toolbar/ruler toggles.
+- Shortcut-conflict detection reported in Help → Keyboard shortcuts.
+- Per-page reset in Settings reverts the current page to its previously saved
+  values before applying.
 
 ### Tests
 
-- 90 tests passing.
+- 95 tests passing.
 
 ## [0.8.0] - 2026-12-05
 

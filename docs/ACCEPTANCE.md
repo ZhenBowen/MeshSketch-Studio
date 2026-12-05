@@ -28,7 +28,7 @@ covered; **PENDING** not implemented yet.
 | A18 SEL-01 | PASS | Geometry/Grid filter groups with shortcuts and toolbar state. |
 | A19 SEL-02 | PASS | Opaque shape does not block grid-node hit (`test_opaque_shape_does_not_block_grid_hit`). |
 | A20 SEL-03 | PARTIAL | Edge/node/cell hit-testing and Alt+Click cycling exist; no dedicated stress test for rotated meshes. |
-| A21 SEL-04 | PASS | Highlight groups and named selection sets, red/green independent groups. |
+| A21 SEL-04 | PASS | Highlight groups (colour picker, visibility, delete) plus named selection sets; both saved with the project. |
 | A22 UI-07 | PARTIAL | Six layer flags implemented; independent export/visibility behaviour covered by unit flags, not GUI test. |
 | A23 STYLE-01 | PASS | Fill/stroke/width, style brush and selected-shape corner coordinate labels (native screenshot `.local/ui_vertex_labels.png`). |
 | A24 SNAP-01 | PASS | Object/node/corner snapping, 8 px threshold, configurable angle snap. |
@@ -36,7 +36,7 @@ covered; **PENDING** not implemented yet.
 | A26 CHECK-01/SEL-05 | PARTIAL | Overlap and out-of-plate checks; overlap counts use AABB, not exact positive-area intersection. |
 | A27 ANN-01/02 | PASS | Text/arrow/dimension/numbering/magnifier; annotations can be attached to a shape/mesh (Annotation → Attach), follow moves and serialise with the project; properties panel shows/detaches the attachment. |
 | A28 CFG-01/02 | PASS | Bilingual instant retranslation, independent UI font setting; annotation font has its own default. |
-| A29 CFG-04/VIEW-04 | PARTIAL | Safe expression evaluator and command palette favourites; shortcut-conflict detection is not implemented. |
+| A29 CFG-04/VIEW-04 | PASS | Safe expression evaluator, command palette favourites, and shortcut-conflict detection reported in Help → Keyboard shortcuts. |
 | A30 IO-01 | PASS | `test_project_roundtrip_keeps_ids_layers_annotations_and_sets`. |
 | A31 IO-01/02 | PARTIAL | Invalid JSON, atomic save and autosave recovery; future-version migration is only schema-gated. |
 | A32 HIST-01 | PASS | Push/undo/redo/mark-saved tests; camera and selection are outside history. |
@@ -50,8 +50,8 @@ covered; **PENDING** not implemented yet.
 | A40 GIT | PASS | Each milestone committed and pushed to the requested repository with tags v0.1.0–v0.4.0. |
 | A41 PACK | PASS | PyInstaller onedir build succeeded; packaged EXE launched for 8 s under `QT_QPA_PLATFORM=offscreen`. |
 | A42 HELP | PARTIAL | Quick-start help, shortcut help and command palette; an interactive tour and in-app example library remain pending. |
-| A43 UI-05/VIEW-03 | PARTIAL | Menus/toolbar/status toggles; custom toolbar order, navigator map and rulers are pending. |
-| A44 CFG-03 | PARTIAL | Reset all preferences works; per-page reset and settings import/export are pending. |
+| A43 UI-05/VIEW-03 | PARTIAL | Menus/toolbar/status toggles, rulers, navigator minimap and toolbar visibility toggle; custom toolbar reordering is still pending. |
+| A44 CFG-03 | PARTIAL | Reset all preferences works; Settings has per-page revert of unsaved edits; true factory-default per-page reset and settings import/export are pending. |
 | A45 REGRESSION | PASS | `75 passed` with the full suite; no test was deleted to hide a failure. |
 
 ## Automated verification
