@@ -238,3 +238,26 @@ def test_group_and_ungroup_actions(window):
     window._ungroup_selection()
     assert a.group_id == "" and b.group_id == ""
     assert layout.groups == []
+
+
+def test_attach_annotation_action_and_follow(window):
+    from meshsketch_studio.core.document import Annotation, Ref
+    from meshsketch_studio.core.entities import Shape
+    from meshsketch_studio.core.mathutil import Vec2
+
+    shape = Shape.from_world_rect(Vec2(0, 0), Vec2(20, 20))
+    window.view.document.add_shape(shape)
+    annotation = Annotation(kind="text", text="A", pos=Vec2(60, 60))
+    window.view.document.add_annotation(annotation)
+    window.view.set_selection({Ref.shape(shape.id), Ref.annotation(annotation.id)})
+    window._attach_annotation()
+    assert annotation.attach == Ref.shape(shape.id)
+
+    window.view.begin_edit()
+    shape.translate(15, 5)
+    window.view.commit_edit("Move shape")
+    assert annotation.pos == Vec2(75, 65)
+
+    window.view.set_selection({Ref.annotation(annotation.id)})
+    window._detach_annotation()
+    assert annotation.attach is None

@@ -303,8 +303,22 @@ class PropertiesPanel(QDockWidget):
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
         outer.addLayout(form)
         self._line(parent, form, self.tr("property.text"), annotation.text, lambda text: self._apply("Text", lambda: setattr(annotation, "text", text)))
-        self._dspin(parent, form, self.tr("property.x"), annotation.pos.x, -1e9, 1e9, 3, 1.0, lambda value: self._apply("Move annotation", lambda: setattr(annotation, "pos", Vec2(value, annotation.pos.y))))
-        self._dspin(parent, form, self.tr("property.y"), annotation.pos.y, -1e9, 1e9, 3, 1.0, lambda value: self._apply("Move annotation", lambda: setattr(annotation, "pos", Vec2(annotation.pos.x, value))))
+        layout = self._layout
+        self._dspin(parent, form, self.tr("property.x"), annotation.pos.x, -1e9, 1e9, 3, 1.0, lambda value: self._apply("Move annotation", lambda: layout.move_annotation(annotation, Vec2(value, annotation.pos.y))))
+        self._dspin(parent, form, self.tr("property.y"), annotation.pos.y, -1e9, 1e9, 3, 1.0, lambda value: self._apply("Move annotation", lambda: layout.move_annotation(annotation, Vec2(annotation.pos.x, value))))
+        if annotation.attach is not None and layout is not None:
+            target = layout.shape(annotation.attach.shape_id) or layout.mesh(annotation.attach.mesh_id)
+            name = target.name if target is not None else "?"
+            row = QWidget(parent)
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(0, 0, 0, 0)
+            row_layout.addWidget(QLabel(f"{self.tr('property.attachment')}: {name}", row), 1)
+            detach = QPushButton(self.tr("property.detach"), row)
+            detach.clicked.connect(lambda: self._apply("Detach annotation", lambda: layout.detach_annotation(annotation)))
+            row_layout.addWidget(detach)
+            form.addRow(row)
+        else:
+            form.addRow(QLabel(self.tr("property.attachment_free"), parent))
 
     def retranslate(self, tr) -> None:
         self.tr = tr

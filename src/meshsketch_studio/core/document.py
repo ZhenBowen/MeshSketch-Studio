@@ -133,6 +133,8 @@ class Annotation:
     visible: bool = True
     locked: bool = False
     params: dict = field(default_factory=dict)
+    attach: Ref | None = None
+    attach_offset: Vec2 = field(default_factory=Vec2)
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -156,6 +158,8 @@ class Annotation:
             "visible": self.visible,
             "locked": self.locked,
             "params": copy.deepcopy(self.params),
+            "attach": self.attach.to_dict() if self.attach else None,
+            "attach_offset": [self.attach_offset.x, self.attach_offset.y],
         }
 
     @classmethod
@@ -173,6 +177,11 @@ class Annotation:
             visible=bool(data.get("visible", True)),
             locked=bool(data.get("locked", False)),
             params=copy.deepcopy(data.get("params") or {}),
+            attach=Ref.from_dict(data["attach"]) if data.get("attach") else None,
+            attach_offset=Vec2(
+                float((data.get("attach_offset") or [0.0, 0.0])[0]),
+                float((data.get("attach_offset") or [0.0, 0.0])[1]),
+            ),
         )
 
     def bounds(self) -> tuple[float, float, float, float]:
@@ -450,6 +459,53 @@ class Layout:
                 if not self.members_of(gid):
                     self.groups = [g for g in self.groups if g.id != gid]
         return len(group_ids)
+
+    # -- annotation attachment ---------------------------------------
+    def _attachment_anchor(self, ref: Ref) -> Vec2 | None:
+        obj = self._object_by_ref(ref)
+        if obj is None:
+            return None
+        if isinstance(obj, Shape):
+            return obj.pos
+        return obj.origin
+
+    def attach_annotation(self, annotation: Annotation, ref: Ref) -> None:
+        """Bind *annotation* to a shape/mesh, preserving its current offset."""
+        anchor = self._attachment_anchor(ref)
+        if anchor is None:
+            raise ValueError("annotations can only attach to shapes or meshes")
+        annotation.attach = ref
+        annotation.attach_offset = annotation.pos - anchor
+
+    def detach_annotation(self, annotation: Annotation) -> None:
+        annotation.attach = None
+        annotation.attach_offset = Vec2()
+
+    def move_annotation(self, annotation: Annotation, pos: Vec2) -> None:
+        """Move an annotation, updating its offset when it is attached."""
+        annotation.pos = pos
+        if annotation.attach is not None:
+            anchor = self._attachment_anchor(annotation.attach)
+            if anchor is not None:
+                annotation.attach_offset = pos - anchor
+
+    def refresh_attachments(self) -> int:
+        """Move attached annotations with their target objects."""
+        moved = 0
+        for annotation in self.annotations:
+            if annotation.attach is None:
+                continue
+            anchor = self._attachment_anchor(annotation.attach)
+            if anchor is None:
+                annotation.attach = None
+                continue
+            target = anchor + annotation.attach_offset
+            delta = target - annotation.pos
+            if abs(delta.x) > 1e-9 or abs(delta.y) > 1e-9:
+                annotation.pos = target
+                annotation.end = annotation.end + delta
+                moved += 1
+        return moved
 
     def remove_refs(self, refs: Iterable[Ref]) -> None:
         mesh_ids: set[str] = set()

@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Annotations can be attached to a shape or mesh (Annotation menu, or the
+  Properties panel). Attached annotations follow the object when it moves and
+  keep their offset; detaching leaves them where they are.
+
+### Tests
+
+- 90 tests passing.
+
 ## [0.8.0] - 2026-12-05
 
 ### Added

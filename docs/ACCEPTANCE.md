@@ -34,7 +34,7 @@ covered; **PENDING** not implemented yet.
 | A24 SNAP-01 | PASS | Object/node/corner snapping, 8 px threshold, configurable angle snap. |
 | A25 SNAP-02/TR-02 | PASS | Align/distribute plus rectangular and circular arrays (`test_rectangular_array_creates_offsets`, `test_polar_array_places_and_rotates_copies`). |
 | A26 CHECK-01/SEL-05 | PARTIAL | Overlap and out-of-plate checks; overlap counts use AABB, not exact positive-area intersection. |
-| A27 ANN-01/02 | PARTIAL | Text/arrow/dimension/numbering/magnifier implemented; annotations are not attached to moving components. |
+| A27 ANN-01/02 | PASS | Text/arrow/dimension/numbering/magnifier; annotations can be attached to a shape/mesh (Annotation → Attach), follow moves and serialise with the project; properties panel shows/detaches the attachment. |
 | A28 CFG-01/02 | PASS | Bilingual instant retranslation, independent UI font setting; annotation font has its own default. |
 | A29 CFG-04/VIEW-04 | PARTIAL | Safe expression evaluator and command palette favourites; shortcut-conflict detection is not implemented. |
 | A30 IO-01 | PASS | `test_project_roundtrip_keeps_ids_layers_annotations_and_sets`. |

@@ -245,6 +245,8 @@ class MainWindow(QMainWindow):
         for kind in ("text", "arrow", "dimension", "numbering", "magnifier"):
             act(f"action.annotation.{kind}",
                 lambda _c=False, k=kind: self.view.tools.set_annotation_tool(k))
+        act("action.attach_annotation", self._attach_annotation)
+        act("action.detach_annotation", self._detach_annotation)
         act("action.reset_prefs", self._reset_preferences)
         for preset in ("comsol", "full", "mesh", "research", "canvas", "dual"):
             act(f"action.preset.{preset}",
@@ -357,6 +359,9 @@ class MainWindow(QMainWindow):
         annotation.addSeparator()
         for kind in ("text", "arrow", "dimension", "numbering", "magnifier"):
             annotation.addAction(self._actions[f"action.annotation.{kind}"])
+        annotation.addSeparator()
+        annotation.addAction(self._actions["action.attach_annotation"])
+        annotation.addAction(self._actions["action.detach_annotation"])
 
         view = self._menu(bar, "menu.view")
         for key in ("action.zoom_in", "action.zoom_out", "action.fit", "action.zoom_selection"):
@@ -1080,6 +1085,44 @@ class MainWindow(QMainWindow):
             self.view.set_selection({Ref.annotation(annotation.id)})
             self.view.viewport().update()
             self._refresh_all()
+
+    def _attach_annotation(self) -> None:
+        layout = self.view.document
+        if layout is None:
+            return
+        annotations = [r for r in self.view.selection if r.kind == "annotation"]
+        targets = [r for r in self.view.selection if r.kind in ("shape", "mesh")]
+        if len(annotations) != 1 or len(targets) != 1:
+            self.statusBar().showMessage(self.tr("status.attach_hint"), 4000)
+            return
+        annotation = layout.annotation(annotations[0].annotation_id)
+        if annotation is None:
+            return
+        self.view.begin_edit()
+        layout.attach_annotation(annotation, targets[0])
+        self.view.commit_edit("Attach annotation")
+        self._refresh_all()
+        self.statusBar().showMessage(self.tr("status.annotation_attached"), 3000)
+
+    def _detach_annotation(self) -> None:
+        layout = self.view.document
+        if layout is None:
+            return
+        annotations = [
+            layout.annotation(ref.annotation_id)
+            for ref in self.view.selection
+            if ref.kind == "annotation"
+        ]
+        annotations = [a for a in annotations if a is not None and a.attach is not None]
+        if not annotations:
+            self.statusBar().showMessage(self.tr("status.attach_hint"), 3000)
+            return
+        self.view.begin_edit()
+        for annotation in annotations:
+            layout.detach_annotation(annotation)
+        self.view.commit_edit("Detach annotation")
+        self._refresh_all()
+        self.statusBar().showMessage(self.tr("status.annotation_detached"), 3000)
 
     # ------------------------------------------------------------------
     # export

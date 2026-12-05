@@ -118,6 +118,7 @@ class CanvasView(QGraphicsView):
         before = self._edit_before
         self._edit_before = None
         self.document.prune_invalid_refs()
+        self.document.refresh_attachments()
         after = self.document.to_dict()
         if before == after:
             return False

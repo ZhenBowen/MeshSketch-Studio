@@ -7,7 +7,7 @@ Platform: Windows, offscreen Qt platform for automated GUI tests
 ## Result
 
 ```
-85 passed
+90 passed
 ```
 
 Command:
@@ -31,6 +31,7 @@ Command:
 | GUI dialogs | 4 | settings categories/search, command-palette favourites, export presets |
 | View mapping / performance | 2 | Y-up world round-trip, 300×300 render under 3 s |
 | Transform / expressions | 12 | align/distribute/mirror/scale, rectangular/polar arrays, AST expression evaluator |
+| Annotation attachment | 5 | attach/detach, follow on move, offset editing, missing target release, project round-trip |
 | Checks | 3 | measurement, overlap and out-of-plate checks |
 
 ## Manual checks
