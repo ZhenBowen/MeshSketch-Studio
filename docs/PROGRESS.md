@@ -4,8 +4,9 @@ Status legend: **[x]** implemented and covered by tests, **[~]** implemented but
 not yet fully verified or partial, **[ ]** pending.
 
 Milestone v0.1.0 covers phases 0–2 (environment, architecture, canvas, mesh);
-v0.2.0 added annotations/presets and v0.3.0 added transform operations,
-expressions and triangular split display.
+v0.2.0 added annotations/presets, v0.3.0 added transform operations,
+expressions and triangular split display, and v0.4.0 added the searchable
+preferences centre, command favourites, mesh style editing and export presets.
 
 ## Phase 0 — Environment and skeleton [x]
 

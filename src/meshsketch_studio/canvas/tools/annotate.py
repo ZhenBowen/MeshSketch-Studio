@@ -81,13 +81,14 @@ class AnnotationTool(CanvasTool):
         elif self.kind == "dimension":
             annotation = Annotation(kind="dimension", pos=start, end=end,
                                     layer_id=layer_id, text="")
-        else:  # magnifier
-            center = (start + end) * 0.5
+        else:  # magnifier: press at the source area, drag to the inset centre
+            scale = 2.5
             radius = max((end - start).length * 0.5, 1.0)
             annotation = Annotation(
-                kind="magnifier", pos=center, end=center + Vec2(radius * 2.2, radius * 2.2),
+                kind="magnifier", pos=end, end=start,
                 layer_id=layer_id, text="",
-                params={"radius": radius, "scale": 2.5, "source_radius": radius},
+                params={"radius": radius, "scale": scale,
+                        "source_radius": max(radius / scale, 0.5)},
             )
         layout.add_annotation(annotation)
         self.view.set_selection({self._ref(annotation)})

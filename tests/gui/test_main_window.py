@@ -125,3 +125,58 @@ def test_math_spin_box_accepts_expression(qtbot):
     spin.lineEdit().setText("100/3")
     spin.interpretText()
     assert spin.value() == pytest.approx(100 / 3, abs=1e-3)
+
+
+def test_style_brush_copy_and_paste(qtbot, tmp_path):
+    from meshsketch_studio.core.entities import Shape
+    from meshsketch_studio.core.document import Ref
+    from meshsketch_studio.core.mathutil import Vec2
+    from meshsketch_studio.services.i18n import Translator
+    from meshsketch_studio.services.settings import Settings
+    from meshsketch_studio.ui.main_window import MainWindow
+
+    settings = Settings(tmp_path / "settings.json")
+    settings.set("general.confirm_delete", False)
+    window = MainWindow(settings, Translator("zh"))
+    layout = window.view.document
+    source = Shape.from_world_rect(Vec2(0, 0), Vec2(10, 10))
+    target = Shape.from_world_rect(Vec2(20, 0), Vec2(30, 10))
+    window.view.begin_edit()
+    layout.add_shape(source)
+    layout.add_shape(target)
+    window.view.commit_edit("Add")
+    source.style.fill_color = "#123456"
+    source.style.stroke_width = 1.5
+    window.view.set_selection({Ref.shape(source.id)})
+    window._style_copy()
+    window.view.set_selection({Ref.shape(target.id)})
+    window._style_paste()
+    assert target.style.fill_color == "#123456"
+    assert target.style.stroke_width == pytest.approx(1.5)
+    window.view.mark_saved()
+    window.close()
+    window.deleteLater()
+
+
+def test_restore_autosave_file(qtbot, tmp_path):
+    from meshsketch_studio.core.document import Project
+    from meshsketch_studio.core.mesh import Mesh
+    from meshsketch_studio.services import persistence
+    from meshsketch_studio.services.i18n import Translator
+    from meshsketch_studio.services.settings import Settings
+    from meshsketch_studio.ui.main_window import MainWindow
+
+    settings = Settings(tmp_path / "settings.json")
+    settings.set("general.confirm_delete", False)
+    window = MainWindow(settings, Translator("zh"))
+    project = Project(name="Recovered")
+    project.active_layout.add_mesh(Mesh(nx=4, ny=3, dx=10, dy=10))
+    project.active_layout.name = "RecoveredLayout"
+    manager = persistence.AutosaveManager(tmp_path / "autosaves")
+    path = manager.save(project, None)
+    assert window._restore_autosave(path) is True
+    assert window.project.name == "Recovered"
+    assert window.view.document.name == "RecoveredLayout"
+    window.view.mark_saved()
+    window.close()
+    window.deleteLater()

@@ -178,6 +178,39 @@ class PropertiesPanel(QDockWidget):
         )
         form.addRow(self.tr("property.triangulation"), triangulate)
 
+        style = mesh.style
+
+        def color_row(label_key: str, attr_name: str) -> None:
+            current = getattr(style, attr_name)
+            button = QPushButton(parent)
+            button.setFixedHeight(22)
+            button.setStyleSheet(f"background: {current}; border: 1px solid #CBD5E1;")
+            def pick() -> None:
+                color = QColorDialog.getColor(QColor(getattr(style, attr_name)), parent, self.tr(label_key))
+                if color.isValid():
+                    self._apply("Mesh style", lambda: setattr(style, attr_name, color.name()))
+                    button.setStyleSheet(f"background: {color.name()}; border: 1px solid #CBD5E1;")
+            button.clicked.connect(pick)
+            form.addRow(self.tr(label_key), button)
+
+        color_row("property.line_color", "line_color")
+        color_row("property.fill_color", "fill_color")
+        self._dspin(parent, form, self.tr("property.line_width"), style.line_width, 0.0, 20.0, 3, 0.05,
+                    lambda value: self._apply("Mesh style", lambda: setattr(style, "line_width", value)))
+        self._dspin(parent, form, self.tr("property.fill_opacity"), style.fill_opacity, 0.0, 1.0, 2, 0.05,
+                    lambda value: self._apply("Mesh style", lambda: setattr(style, "fill_opacity", value)))
+        for key, attr, label in (
+            ("property.node_visible", "node_visible", "Show nodes"),
+            ("property.node_numbers", "show_node_numbers", "Node numbers"),
+            ("property.cell_numbers", "show_cell_numbers", "Cell numbers"),
+        ):
+            box = QCheckBox(parent)
+            box.setChecked(bool(getattr(style, attr)))
+            box.toggled.connect(
+                lambda checked, a=attr, l=label: self._apply(l, lambda: setattr(style, a, bool(checked)))
+            )
+            form.addRow(self.tr(key), box)
+
         counts = QLabel(self.tr("property.counts", cells=mesh.cell_count, nodes=mesh.node_count, edges=mesh.edge_count), parent)
         counts.setProperty("hint", True)
         outer.addWidget(counts)

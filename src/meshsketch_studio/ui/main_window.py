@@ -6,9 +6,10 @@ import json
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRectF, Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
+    QColorDialog,
     QDockWidget,
     QFileDialog,
     QInputDialog,
@@ -20,11 +21,13 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__
+from ..core.checks import measure_refs, run_checks
 from ..core.document import Layout, Project, Ref, SelectionSet
 from ..core.entities import Shape
 from ..core.ids import new_id
 from ..core.mathutil import Vec2
 from ..core.mesh import Mesh
+from ..core.style import StyleBrush, shape_preset
 from ..core.transform_ops import align_objects, distribute_objects, mirror_objects, scale_objects
 from ..services import persistence
 from ..services.export import ExportOptions, export_document
@@ -254,6 +257,16 @@ class MainWindow(QMainWindow):
         act("action.mirror.x", lambda: self._mirror("x"))
         act("action.mirror.y", lambda: self._mirror("y"))
         act("action.scale", self._scale_selection, "Ctrl+Shift+T")
+        # Styles and checks
+        act("action.style_fill", self._style_fill)
+        act("action.style_stroke", self._style_stroke)
+        act("action.style_copy", self._style_copy, "Ctrl+Alt+C")
+        act("action.style_paste", self._style_paste, "Ctrl+Alt+V")
+        for preset in ("sketch", "solid", "outline"):
+            act(f"action.style_preset.{preset}",
+                lambda _c=False, name=preset: self._apply_style_preset(name))
+        act("action.check", self._check_geometry)
+        act("action.measure", self._measure_selection)
 
     def _build_menus(self) -> None:
         bar = self.menuBar()
@@ -277,6 +290,15 @@ class MainWindow(QMainWindow):
         edit.addSeparator()
         edit.addAction(self._actions["action.select_all"])
         edit.addAction(self._actions["action.deselect"])
+        edit.addSeparator()
+        self._style_menu = edit.addMenu(self.tr("menu.style"))
+        self._style_menu.addAction(self._actions["action.style_fill"])
+        self._style_menu.addAction(self._actions["action.style_stroke"])
+        self._style_menu.addAction(self._actions["action.style_copy"])
+        self._style_menu.addAction(self._actions["action.style_paste"])
+        self._style_presets_menu = self._style_menu.addMenu(self.tr("menu.style_presets"))
+        for preset in ("sketch", "solid", "outline"):
+            self._style_presets_menu.addAction(self._actions[f"action.style_preset.{preset}"])
 
         geometry = self._menu(bar, "menu.geometry")
         for key in ("action.new_mesh",):
@@ -285,6 +307,9 @@ class MainWindow(QMainWindow):
         for key in ("tool.rect", "tool.square", "tool.circle", "tool.ellipse", "tool.line",
                     "tool.arrow", "tool.polyline", "tool.polygon", "tool.arc", "tool.point"):
             geometry.addAction(self._actions[key])
+        geometry.addSeparator()
+        geometry.addAction(self._actions["action.measure"])
+        geometry.addAction(self._actions["action.check"])
 
         selection = self._menu(bar, "menu.selection")
         for key in ("action.select_all", "action.deselect", "action.delete"):
@@ -397,6 +422,10 @@ class MainWindow(QMainWindow):
             self._presets_menu.setTitle(tr("menu.presets"))
         if getattr(self, "_selection_sets_menu", None) is not None:
             self._selection_sets_menu.setTitle(tr("menu.selection_sets"))
+        if getattr(self, "_style_menu", None) is not None:
+            self._style_menu.setTitle(tr("menu.style"))
+        if getattr(self, "_style_presets_menu", None) is not None:
+            self._style_presets_menu.setTitle(tr("menu.style_presets"))
         for key, action in self._actions.items():
             action.setText(tr(key))
         for dock in (self.project_panel, self.layers_panel, self.properties_panel):
@@ -408,56 +437,154 @@ class MainWindow(QMainWindow):
         self._rebuild_selection_sets_menu()
         self._update_objects_label()
 
+    # ------------------------------------------------------------------
+    # Crash recovery
+    # ------------------------------------------------------------------
+    def check_autosave_recovery(self) -> bool:
+        """Offer the newest autosave when the application starts."""
+        files = persistence.AutosaveManager(autosave_dir()).list_files()
+        if not files:
+            return False
+        answer = QMessageBox.question(
+            self,
+            self.tr("dialog.recover_title"),
+            self.tr("dialog.recover_text", name=files[0].name),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return False
+        return self._restore_autosave(files[0])
+
+    def _restore_autosave(self, path: Path) -> bool:
+        try:
+            result = persistence.load_project(path)
+        except persistence.ProjectLoadError as exc:
+            QMessageBox.warning(self, self.tr("dialog.recover_title"), str(exc))
+            return False
+        self.project = result.project
+        self._project_path = None
+        layout = self.project.active_layout
+        self.view.set_document(layout, keep_view=False)
+        self.view.undo_stack.clear()
+        self.view.undo_stack.push(layout.to_dict(), layout.to_dict(), "Recover autosave")
+        self._rebuild_layouts_menu()
+        self._refresh_all()
+        self.view.zoom_to_fit()
+        self.view.statusMessage.emit(self.tr("status.recovered", name=path.name))
+        return True
+
     def _open_settings(self) -> None:
         current = {
             "language": self.settings.get("general.language", "zh"),
             "font": self.settings.get("general.ui_font", "Microsoft YaHei UI"),
-            "font_size": int(self.settings.get("general.font_size", 9)),
+            "font_size": int(self.settings.get("general.ui_font_size", 9)),
+            "number_font": self.settings.get("general.number_font", "Consolas"),
+            "precision": int(self.settings.get("general.precision", 3)),
             "confirm_delete": bool(self.settings.get("general.confirm_delete", True)),
-            "grid_step": float(self.settings.get("canvas.grid_spacing_mm", 10.0)),
+            "restore_workspace": bool(self.settings.get("general.restore_workspace", True)),
+            "grid_step": float(self.settings.get("canvas.grid_step", 10.0)),
             "show_grid": bool(self.settings.get("canvas.show_grid", True)),
+            "show_axes": bool(self.settings.get("canvas.show_axes", True)),
+            "antialias": bool(self.settings.get("canvas.antialias", True)),
+            "rubber_band": bool(self.settings.get("canvas.rubber_band", True)),
+            "mesh_mode": self.settings.get("mesh.default_mode", "square"),
+            "mesh_nx": int(self.settings.get("mesh.default_nx", 20)),
+            "mesh_ny": int(self.settings.get("mesh.default_ny", 15)),
+            "mesh_dx": float(self.settings.get("mesh.default_dx", 20.0)),
+            "mesh_dy": float(self.settings.get("mesh.default_dy", 20.0)),
+            "shape_stroke_width": float(self.settings.get("geometry.default_stroke_width", 0.35)),
+            "selection_color": self.settings.get("selection.color", "#2F80ED"),
+            "hover_color": self.settings.get("selection.hover_color", "#F2994A"),
+            "max_objects": int(self.settings.get("selection.max_objects", 20000)),
             "snap_enabled": bool(self.settings.get("snap.enabled", True)),
             "snap_threshold": float(self.settings.get("snap.threshold_px", 8.0)),
             "snap_angle": float(self.settings.get("snap.angle_deg", 15.0)),
-            "undo_capacity": int(self.settings.get("undo.capacity", 100)),
+            "snap_to_objects": bool(self.settings.get("snap.to_objects", True)),
+            "snap_to_grid": bool(self.settings.get("snap.to_grid", False)),
+            "layer_opacity": float(self.settings.get("layers.default_opacity", 1.0)),
+            "annotation_font_size": float(self.settings.get("annotation.default_font_size", 11.0)),
+            "autosave_enabled": bool(self.settings.get("files.autosave_enabled", True)),
             "autosave_minutes": int(self.settings.get("files.autosave_minutes", 5)),
             "autosave_backups": int(self.settings.get("files.autosave_backups", 5)),
+            "autosave_recovery": bool(self.settings.get("advanced.autosave_recovery", True)),
+            "recent_limit": int(self.settings.get("files.recent_limit", 10)),
+            "export_format": self.settings.get("export.default_format", "png"),
             "dpi": int(self.settings.get("export.dpi", 300)),
             "transparent": bool(self.settings.get("export.transparent", False)),
+            "margin": float(self.settings.get("export.margin", 0.0)),
+            "render_detail": float(self.settings.get("advanced.render_detail", 4.0)),
+            "diagnostics": bool(self.settings.get("advanced.diagnostics", False)),
         }
         dialog = SettingsDialog(self.tr, current, self)
         if dialog.exec() != SettingsDialog.DialogCode.Accepted:
             return
         values = dialog.values()
         language = values["language"]
+        mapping = {
+            "general.ui_font": "font",
+            "general.ui_font_size": "font_size",
+            "general.number_font": "number_font",
+            "general.precision": "precision",
+            "general.confirm_delete": "confirm_delete",
+            "general.restore_workspace": "restore_workspace",
+            "canvas.grid_step": "grid_step",
+            "canvas.show_grid": "show_grid",
+            "canvas.show_axes": "show_axes",
+            "canvas.antialias": "antialias",
+            "canvas.rubber_band": "rubber_band",
+            "mesh.default_mode": "mesh_mode",
+            "mesh.default_nx": "mesh_nx",
+            "mesh.default_ny": "mesh_ny",
+            "mesh.default_dx": "mesh_dx",
+            "mesh.default_dy": "mesh_dy",
+            "geometry.default_stroke_width": "shape_stroke_width",
+            "selection.color": "selection_color",
+            "selection.hover_color": "hover_color",
+            "selection.max_objects": "max_objects",
+            "snap.enabled": "snap_enabled",
+            "snap.threshold_px": "snap_threshold",
+            "snap.angle_deg": "snap_angle",
+            "snap.to_objects": "snap_to_objects",
+            "snap.to_grid": "snap_to_grid",
+            "layers.default_opacity": "layer_opacity",
+            "annotation.default_font_size": "annotation_font_size",
+            "files.autosave_enabled": "autosave_enabled",
+            "files.autosave_minutes": "autosave_minutes",
+            "files.autosave_backups": "autosave_backups",
+            "files.recent_limit": "recent_limit",
+            "export.default_format": "export_format",
+            "export.dpi": "dpi",
+            "export.transparent": "transparent",
+            "export.margin": "margin",
+            "advanced.render_detail": "render_detail",
+            "advanced.diagnostics": "diagnostics",
+            "advanced.autosave_recovery": "autosave_recovery",
+        }
+        for key, value_key in mapping.items():
+            self.settings.set(key, values[value_key])
         self.settings.set("general.language", language)
-        self.settings.set("general.ui_font", values["font"])
-        self.settings.set("general.font_size", values["font_size"])
-        self.settings.set("general.confirm_delete", values["confirm_delete"])
-        self.settings.set("canvas.grid_spacing_mm", values["grid_step"])
-        self.settings.set("canvas.show_grid", values["show_grid"])
-        self.settings.set("snap.enabled", values["snap_enabled"])
-        self.settings.set("snap.threshold_px", values["snap_threshold"])
-        self.settings.set("snap.angle_deg", values["snap_angle"])
-        self.settings.set("undo.capacity", values["undo_capacity"])
-        self.settings.set("files.autosave_minutes", values["autosave_minutes"])
-        self.settings.set("files.autosave_backups", values["autosave_backups"])
-        self.settings.set("export.dpi", values["dpi"])
-        self.settings.set("export.transparent", values["transparent"])
         self.settings.save()
         self.translator.set_language(language)
         apply_theme(QApplication.instance(), values["font"], values["font_size"])
         self.view.settings.update({
             "show_grid": values["show_grid"],
+            "show_axes": values["show_axes"],
             "grid_spacing_mm": values["grid_step"],
             "snap_enabled": values["snap_enabled"],
             "snap_threshold_px": values["snap_threshold"],
             "snap_angle_deg": values["snap_angle"],
-            "undo_capacity": values["undo_capacity"],
+            "snap_to_objects": values["snap_to_objects"],
+            "snap_to_grid": values["snap_to_grid"],
+            "undo_capacity": values["undo_capacity"] if "undo_capacity" in values else int(self.settings.get("undo.capacity", 100)),
+            "selection_color": values["selection_color"],
+            "hover_color": values["hover_color"],
+            "antialias": values["antialias"],
+            "rubber_band": values["rubber_band"],
         })
         self.view.apply_theme(self.view.settings)
         self._autosave.setInterval(max(1, values["autosave_minutes"]) * 60_000)
-        if values["autosave_minutes"] > 0:
+        if values["autosave_minutes"] > 0 and values["autosave_enabled"]:
             self._autosave.start()
         else:
             self._autosave.stop()
@@ -870,6 +997,125 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # export
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # Style brush and checks
+    # ------------------------------------------------------------------
+    def _selected_shapes(self) -> list[Shape]:
+        shapes, _meshes, _annotations = self._selected_objects()
+        return shapes
+
+    def _style_copy(self) -> None:
+        shapes = self._selected_shapes()
+        if not shapes:
+            self.view.statusMessage.emit(self.tr("status.nothing_selected"))
+            return
+        from ..core.style import ShapeStyle
+
+        style = ShapeStyle.from_dict(shapes[0].style.to_dict())
+        self._style_brush = StyleBrush(kind="shape", name="clipboard", shape=style)
+        self.view.statusMessage.emit(self.tr("status.style_copied"))
+
+    def _style_paste(self) -> None:
+        brush = getattr(self, "_style_brush", None)
+        shapes = self._selected_shapes()
+        if brush is None or not shapes:
+            self.view.statusMessage.emit(self.tr("status.nothing_selected"))
+            return
+
+        def apply() -> None:
+            for shape in shapes:
+                shape.style = type(shape.style).from_dict(brush.shape.to_dict())
+
+        self._apply_selection_edit("Paste style", apply)
+
+    def _apply_style_preset(self, name: str) -> None:
+        shapes = self._selected_shapes()
+        if not shapes:
+            self.view.statusMessage.emit(self.tr("status.nothing_selected"))
+            return
+
+        def apply() -> None:
+            for shape in shapes:
+                shape.style = shape_preset(name)
+
+        self._apply_selection_edit(f"Style {name}", apply)
+
+    def _style_fill(self) -> None:
+        self._pick_style_color("fill")
+
+    def _style_stroke(self) -> None:
+        self._pick_style_color("stroke")
+
+    def _pick_style_color(self, target: str) -> None:
+        shapes = self._selected_shapes()
+        if not shapes:
+            self.view.statusMessage.emit(self.tr("status.nothing_selected"))
+            return
+        current = shapes[0].style.fill_color if target == "fill" else shapes[0].style.stroke_color
+        color = QColorDialog.getColor(
+            QColor(current),
+            self,
+            self.tr("action.style_fill" if target == "fill" else "action.style_stroke"),
+        )
+        if not color.isValid():
+            return
+        value = color.name()
+
+        def apply() -> None:
+            for shape in shapes:
+                if target == "fill":
+                    shape.style.fill_color = value
+                    shape.style.fill_enabled = True
+                else:
+                    shape.style.stroke_color = value
+                    shape.style.stroke_enabled = True
+
+        self._apply_selection_edit(f"Style {target}", apply)
+
+    def _apply_selection_edit(self, label: str, mutate) -> None:
+        if not self.view.document:
+            return
+        self.view.begin_edit()
+        try:
+            mutate()
+        except Exception:
+            self.view.cancel_edit()
+            raise
+        self.view.commit_edit(label)
+        self._refresh_all()
+
+    def _check_geometry(self) -> None:
+        layout = self.view.document
+        if layout is None:
+            return
+        issues = run_checks(layout)
+        if not issues:
+            self.view.statusMessage.emit(self.tr("status.checks_ok"))
+            QMessageBox.information(self, self.tr("action.check"), self.tr("status.checks_ok"))
+            return
+        lines = [issue.message for issue in issues[:20]]
+        text = self.tr("status.check_issues", count=len(issues)) + "\n\n" + "\n".join(lines)
+        self.view.statusMessage.emit(self.tr("status.check_issues", count=len(issues)))
+        QMessageBox.warning(self, self.tr("action.check"), text)
+
+    def _measure_selection(self) -> None:
+        layout = self.view.document
+        if layout is None:
+            return
+        measurement = measure_refs(layout, self.view.selection)
+        if measurement is None:
+            self.view.statusMessage.emit(self.tr("status.nothing_selected"))
+            return
+        text = self.tr(
+            "dialog.measure",
+            width=measurement.width,
+            height=measurement.height,
+            x=measurement.centre.x,
+            y=measurement.centre.y,
+        )
+        self.view.statusMessage.emit(text)
+        QMessageBox.information(self, self.tr("action.measure"), text)
+
     def _export(self) -> None:
         if self.view.document is None:
             return
@@ -1066,7 +1312,15 @@ class MainWindow(QMainWindow):
             log.exception("Unable to save dock layout")
 
     def _command_palette(self) -> None:
-        CommandPalette(list(self._actions.values()), self).exec()
+        favorites = list(self.settings.get("general.command_favorites", []) or [])
+        palette = CommandPalette(list(self._actions.values()), self, favorites=favorites)
+
+        def _remember(keys: list[str]) -> None:
+            self.settings.set("general.command_favorites", list(keys))
+            self.settings.save()
+
+        palette.favoritesChanged.connect(_remember)
+        palette.exec()
 
     def _show_shortcuts(self) -> None:
         lines = [

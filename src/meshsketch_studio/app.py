@@ -40,6 +40,7 @@ def create_application(argv: list[str] | None = None) -> tuple[QApplication, Mai
 
 def main(argv: list[str] | None = None) -> int:
     app, window = create_application(argv)
+    window.check_autosave_recovery()
     window.show()
     return app.exec()
 

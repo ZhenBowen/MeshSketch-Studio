@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 
+from ...services.export import export_preset_options
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -45,6 +46,13 @@ class ExportDialog(QDialog):
         root = QVBoxLayout(self)
         form = QFormLayout()
         root.addLayout(form)
+
+        self.preset_combo = QComboBox(self)
+        self.preset_combo.addItem("Custom", "custom")
+        for name in ("journal", "report", "poster", "screen", "print"):
+            self.preset_combo.addItem(name.title(), name)
+        self.preset_combo.currentIndexChanged.connect(self._apply_preset)
+        form.addRow("Preset", self.preset_combo)
 
         self.format_combo = QComboBox(self)
         for key in ("png", "jpg", "tiff", "svg", "pdf", "csv", "dxf"):
@@ -98,6 +106,15 @@ class ExportDialog(QDialog):
 
         self.format_combo.currentIndexChanged.connect(self._format_changed)
         self._format_changed()
+
+    def _apply_preset(self, *_args) -> None:
+        name = self.preset_combo.currentData()
+        if not name or name == "custom":
+            return
+        preset = export_preset_options(name)
+        self.dpi_spin.setValue(int(preset["dpi"]))
+        self.margin_spin.setValue(float(preset["margin_mm"]))
+        self.transparent_check.setChecked(bool(preset.get("transparent", False)))
 
     def _format_changed(self, *_args) -> None:
         fmt = self.format_combo.currentData()

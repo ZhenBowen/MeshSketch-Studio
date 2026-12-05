@@ -92,3 +92,28 @@ def test_triangulation_splits_each_cell_into_two():
     mesh.show_triangulation = True
     restored = Mesh.from_dict(mesh.to_dict())
     assert restored.show_triangulation is True
+
+
+def test_local_refinement_marks_nonconformal_cells():
+    mesh = Mesh(nx=3, ny=2, dx=10, dy=10)
+    base = mesh.effective_cell_count
+    mesh.refine([(1, 0)], factor=2)
+    assert mesh.effective_cell_count == base + 3
+    subcells = list(mesh.refined_subcells())
+    assert len(subcells) == 4
+    assert mesh.refinement_factor(1, 0) == 2
+    assert mesh.refinement_factor(0, 0) == 1
+    mesh.reset_refinement()
+    assert mesh.effective_cell_count == base
+
+
+def test_large_mesh_counts_are_fast():
+    import time
+
+    started = time.perf_counter()
+    mesh = Mesh(nx=1000, ny=1000, dx=1.0, dy=1.0)
+    elapsed = time.perf_counter() - started
+    assert mesh.cell_count == 1_000_000
+    assert mesh.node_count == 1_002_001
+    assert mesh.edge_count == 2_002_000
+    assert elapsed < 1.0

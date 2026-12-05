@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.4.0] - 2026-12-05
+
+### Added
+
+- Searchable preferences centre with fourteen categories (general, appearance,
+  canvas, mesh, geometry, selection, snapping, layers, annotations, files,
+  autosave, export, shortcuts, advanced), live label filtering and JSON-only
+  storage (no Windows registry).
+- Command palette favourites with persistence and favourite-first ordering.
+- Mesh style editing in the properties panel: line/fill colours, line width,
+  fill opacity, node visibility plus node/cell numbering.
+- Export presets (journal, report, poster, screen, print) and complete
+  PNG/JPG/TIFF/SVG/PDF/CSV/DXF pipeline with transparent PNG.
+- Local refinement tests, 1 000 × 1 000 mesh performance guard, geometry checks,
+  measurement overlay, style brush and autosave recovery workflow.
+
+### Changed
+
+- Test suite grown from 56 to 67 tests.
+- Settings dialog split into a horizontal category list and page stack.
+
 ## [0.3.0] - 2026-12-05
 
 ### Added
