@@ -193,10 +193,21 @@ _SCALE_KEYS = ("w", "h", "r", "rx", "ry")
 
 
 def scale_objects(layout: Layout, refs: list[Ref] | set[Ref], factor: float,
-                  center: Vec2 | None = None) -> int:
-    """Uniformly scale selected shapes about their common centre."""
-    if factor <= 0.0:
+                  center: Vec2 | None = None, *, sx: float | None = None,
+                  sy: float | None = None) -> int:
+    """Uniformly scale selected shapes about their common centre.
+
+    Non-uniform scaling is rejected explicitly: the data model (shared square
+    cells, circular radii and rotated anchors) cannot represent anisotropic
+    geometry without silently changing mesh topology.
+    """
+    sx = factor if sx is None else float(sx)
+    sy = factor if sy is None else float(sy)
+    if sx <= 0.0 or sy <= 0.0 or factor <= 0.0:
         raise ValueError("scale factor must be positive")
+    if abs(sx - sy) > 1e-12:
+        raise ValueError("non-uniform scaling is not supported")
+    factor = sx
     entries = selected_objects(layout, refs)
     shapes = [e.obj for e in entries if e.kind == "shape"]
     if not shapes:

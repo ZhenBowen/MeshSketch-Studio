@@ -96,14 +96,16 @@ minimap, shortcut-conflict reporting and per-page settings revert.
 - DXF R2000 ASCII export.
 - Export dialog with format, path, DPI, extent and margin.
 
-## Phase 8 — Extras [~]
+## Phase 8 — Extras [x]
 
-- Rulers, navigator minimap, toolbar/ruler toggles and shortcut-conflict
-  reporting are done. Custom toolbar reordering remains pending.
+- Rulers, navigator minimap, toolbar/ruler toggles, shortcut-conflict
+  reporting, movable/persisted toolbar, quick-start tour and example library
+  are done.
 
 ## Phase 9 — Packaging and release [x]
 
-- 95 tests, PyInstaller onedir build verified and smoke-launched, versions
-  tagged through v0.9.0; `v1.0.0` marks the consolidated release.
-- A01–A45 status is recorded in `docs/ACCEPTANCE.md`; remaining PARTIAL items
-  are listed there with concrete gaps rather than claimed as complete.
+- 107 tests, PyInstaller onedir build verified and smoke-launched, versions
+  tagged through v1.0.1; `v1.0.0` marks the consolidated release and `v1.0.1`
+  closes the final acceptance gaps.
+- A01–A45 status is recorded in `docs/ACCEPTANCE.md`; all 45 rows are PASS,
+  each backed by an automated test or a native screenshot.

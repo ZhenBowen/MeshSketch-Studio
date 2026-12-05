@@ -7,7 +7,7 @@ Platform: Windows, offscreen Qt platform for automated GUI tests
 ## Result
 
 ```
-95 passed
+107 passed
 ```
 
 Command:
@@ -21,18 +21,19 @@ Command:
 | Area | Tests | Evidence |
 | --- | --- | --- |
 | Math utilities | 4 | Vec2, rotation, distances, polygon helpers, circle sampling, snapping |
-| Structured mesh | 12 | A09 counts 300/336/635, count change 30×10→341/640, square invariant, rect mode A10, plate solving, refinement-safe hit test, triangles |
+| Structured mesh | 13 | A09 counts 300/336/635, count change 30×10→341/640, square invariant, rect mode A10, plate solving, refinement-safe hit test, triangles |
 | Geometry entities | 8 | A08 anchor change, A15 rotation, circle hit, polygon area/centroid, round-trip, clone IDs |
-| Document / IO / undo | 9 | A11 opaque shape vs grid node, selectable/visible flags, undo/redo, capacity, save-load round-trip, invalid JSON, autosave pruning, annotations/sets |
+| Document / IO / undo | 10 | A11 opaque shape vs grid node, selectable/visible flags, undo/redo, capacity, save-load round-trip, invalid JSON, autosave pruning, annotations/sets |
 | Groups | 4 | group/untangle, selection expansion, dangling membership cleanup, project round-trip |
-| Export | 9 | A33 PNG size/DPI, transparency, SVG mm size, PDF header, JPG/TIFF, CSV tables, DXF entities |
-| GUI main window | 12 | dock areas, add/delete/undo, Y-up transform, language switch, align/scale, array, group/ungroup, presets, autosave restore |
+| Export | 10 | A33 PNG size/DPI, transparency, SVG mm size, PDF header, JPG/TIFF, CSV tables, DXF entities |
+| GUI main window | 16 | dock areas/clamping, add/delete/undo, Y-up transform, language switch, align/scale, array, group/ungroup, highlights, presets, autosave restore, movable toolbar |
 | GUI canvas | 6 | create rect, move + undo, rubber band, grid hover through shape, resize handle, all annotation kinds |
-| GUI dialogs | 4 | settings categories/search, command-palette favourites, export presets |
+| GUI dialogs | 9 | settings categories/search/defaults/import, command-palette favourites, export presets, quick-start and example library |
 | View mapping / performance | 2 | Y-up world round-trip, 300×300 render under 3 s |
-| Transform / expressions | 12 | align/distribute/mirror/scale, rectangular/polar arrays, AST expression evaluator |
-| Annotation attachment | 5 | attach/detach, follow on move, offset editing, missing target release, project round-trip |
-| Checks | 3 | measurement, overlap and out-of-plate checks |
+| Transform / expressions | 13 | align/distribute/mirror/scale, rectangular/polar arrays, AST expression evaluator |
+| Annotation attachment | 4 | attach/detach, follow on move, offset editing, missing target release, project round-trip |
+| Checks | 5 | measurement, exact convex overlap area, out-of-plate checks |
+| Shortcuts | 3 | conflict detection across action groups |
 
 ## Manual checks
 

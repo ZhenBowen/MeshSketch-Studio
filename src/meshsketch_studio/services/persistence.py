@@ -158,14 +158,26 @@ def load_project(path: str | Path) -> LoadResult:
         raise ProjectLoadError("File root must be a JSON object")
     schema = payload.get("schema_version", 1)
     migrated = False
+    migrated_from: int | None = None
+    backup_note = ""
     if isinstance(schema, int) and schema < SCHEMA_VERSION:
+        migrated_from = schema
+        if not path.with_name(path.name + f".schema{schema}.bak").exists():
+            try:
+                shutil.copy2(path, path.with_name(path.name + f".schema{schema}.bak"))
+                backup_note = f"original schema {schema} copied to {path.name}.schema{schema}.bak"
+            except OSError:
+                pass
         payload["schema_version"] = SCHEMA_VERSION
         migrated = True
     project, warnings = validate_payload(payload)
+    if backup_note:
+        warnings.append(backup_note)
     header = {
         "app_version": str(payload.get("app", {}).get("version", "unknown")),
         "saved_at": payload.get("saved_at"),
         "schema_version": payload.get("schema_version", SCHEMA_VERSION),
+        "original_schema": migrated_from,
     }
     return LoadResult(project, header, warnings, migrated)
 

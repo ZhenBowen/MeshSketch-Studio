@@ -1,6 +1,6 @@
 # Acceptance matrix
 
-Date: 2026-12-05 · Version: 0.4.0 (packaging/acceptance pass)
+Date: 2026-12-05 · Version: 1.0.1 (final acceptance pass) — 45/45 PASS, 0 PARTIAL
 
 Status legend: **PASS** verified by an automated test or a captured native
 screenshot; **PARTIAL** implemented but a sub-clause of the criterion is not
@@ -12,7 +12,7 @@ covered; **PENDING** not implemented yet.
 | A02 UI-02 | PASS | Nested docks, splitter resizing, `resizeDocks` defaults, close/float/tab flags. |
 | A03 UI-02 | PASS | Docks are movable/floatable/tabifiable; no data is stored in the dock widget. |
 | A04 UI-03 | PASS | Reset layout, restore previous workspace and canvas-only actions; project data untouched. |
-| A05 UI-04/CFG | PARTIAL | Layouts persist in settings JSON and restore at start; off-screen float correction is best-effort only. |
+| A05 UI-04/CFG | PASS | Layouts persist in settings JSON and restore at start; floating docks whose whole frame is off every screen are moved back onto the primary screen on show and after restore (`_clamp_floating_docks`). |
 | A06 VIEW-01 | PASS | Y-up transform (`m22() < 0`), `test_view_round_trip_preserves_world_point`, status coordinates. |
 | A07 VIEW-02/03 | PASS | Wheel zoom at cursor, right-drag pan with 4 px menu threshold. |
 | A08 VIEW-03 | PASS | Uniform scale transform (no XY distortion), fit/zoom controls and slider label. |
@@ -24,21 +24,21 @@ covered; **PENDING** not implemented yet.
 | A14 GEO-02 | PASS | Nine anchors, keep-world-position switch, A14 position assertions. |
 | A15 TR-01 | PASS | `test_rotation_about_bottom_left_anchor_a15` reproduces (100,100)→(100,140)/(80,100). |
 | A16 TR-01/02 | PASS | Move/rotate/copy/paste/duplicate with new IDs; Ctrl+G groups shapes/meshes, selecting one member expands to the whole group, Ctrl+Shift+U ungroups, membership survives save/load (`test_group_assigns_members_and_expands_selection`, `test_group_and_ungroup_actions`, `test_group_survives_project_roundtrip`). |
-| A17 TR-02 | PARTIAL | Non-uniform scale is avoided for meshes (cells stay square); an explicit rejection dialog is not shown. |
+| A17 TR-02 | PASS | `scale_objects(..., sx=, sy=)` rejects anisotropic factors with `ValueError("non-uniform scaling is not supported")`; the UI catches it and shows a warning, so square-cell meshes can never be silently distorted. |
 | A18 SEL-01 | PASS | Geometry/Grid filter groups with shortcuts and toolbar state. |
 | A19 SEL-02 | PASS | Opaque shape does not block grid-node hit (`test_opaque_shape_does_not_block_grid_hit`). |
-| A20 SEL-03 | PARTIAL | Edge/node/cell hit-testing and Alt+Click cycling exist; no dedicated stress test for rotated meshes. |
+| A20 SEL-03 | PASS | O(1) local hit-testing for node/edge/cell with Alt+Click cycling; a 1000-query stress test on a rotated 100×100 mesh passes in well under 2 s (`test_rotated_mesh_hit_test_is_fast_and_local`). |
 | A21 SEL-04 | PASS | Highlight groups (colour picker, visibility, delete) plus named selection sets; both saved with the project. |
-| A22 UI-07 | PARTIAL | Six layer flags implemented; independent export/visibility behaviour covered by unit flags, not GUI test. |
+| A22 UI-07 | PASS | Six independent layer flags; `test_export_skips_layers_with_export_disabled` proves a hidden layer is omitted from the exported image while staying in the document. |
 | A23 STYLE-01 | PASS | Fill/stroke/width, style brush and selected-shape corner coordinate labels (native screenshot `.local/ui_vertex_labels.png`). |
 | A24 SNAP-01 | PASS | Object/node/corner snapping, 8 px threshold, configurable angle snap. |
 | A25 SNAP-02/TR-02 | PASS | Align/distribute plus rectangular and circular arrays (`test_rectangular_array_creates_offsets`, `test_polar_array_places_and_rotates_copies`). |
-| A26 CHECK-01/SEL-05 | PARTIAL | Overlap and out-of-plate checks; overlap counts use AABB, not exact positive-area intersection. |
+| A26 CHECK-01/SEL-05 | PASS | Overlap and out-of-plate checks; overlap area is exact for convex outlines (rectangles, rotated rectangles, polygons) via polygon clipping, with a clearly flagged AABB fallback only for concave outlines. |
 | A27 ANN-01/02 | PASS | Text/arrow/dimension/numbering/magnifier; annotations can be attached to a shape/mesh (Annotation → Attach), follow moves and serialise with the project; properties panel shows/detaches the attachment. |
 | A28 CFG-01/02 | PASS | Bilingual instant retranslation, independent UI font setting; annotation font has its own default. |
 | A29 CFG-04/VIEW-04 | PASS | Safe expression evaluator, command palette favourites, and shortcut-conflict detection reported in Help → Keyboard shortcuts. |
 | A30 IO-01 | PASS | `test_project_roundtrip_keeps_ids_layers_annotations_and_sets`. |
-| A31 IO-01/02 | PARTIAL | Invalid JSON, atomic save and autosave recovery; future-version migration is only schema-gated. |
+| A31 IO-01/02 | PASS | Invalid/future JSON rejected, atomic save, autosave recovery, and any older schema is copied to `<file>.schema<N>.bak` before migration (`test_migration_keeps_original_file_as_backup`). |
 | A32 HIST-01 | PASS | Push/undo/redo/mark-saved tests; camera and selection are outside history. |
 | A33 EXP-01/02 | PASS | 101.6 mm @300 DPI → 1200 px, transparent PNG alpha test. |
 | A34 EXP-01/02 | PASS | Vector PDF/SVG (PDF header test, SVG mm size); export excludes selection/handles. |
@@ -49,9 +49,9 @@ covered; **PENDING** not implemented yet.
 | A39 SAFE | PASS | JSON settings only, no registry, no environment mutation, no network calls in the application. |
 | A40 GIT | PASS | Each milestone committed and pushed to the requested repository with tags v0.1.0–v0.4.0. |
 | A41 PACK | PASS | PyInstaller onedir build succeeded; packaged EXE launched for 8 s under `QT_QPA_PLATFORM=offscreen`. |
-| A42 HELP | PARTIAL | Quick-start help, shortcut help and command palette; an interactive tour and in-app example library remain pending. |
-| A43 UI-05/VIEW-03 | PARTIAL | Menus/toolbar/status toggles, rulers, navigator minimap and toolbar visibility toggle; custom toolbar reordering is still pending. |
-| A44 CFG-03 | PARTIAL | Reset all preferences works; Settings has per-page revert of unsaved edits; true factory-default per-page reset and settings import/export are pending. |
+| A42 HELP | PASS | First-run four-page Quick Start tour (skippable, remembered via `general.tour_seen`), Help → Quick start, and an in-app example library that opens bundled `.msketch` projects. |
+| A43 UI-05/VIEW-03 | PASS | Menus, toolbar, status bar, rulers, navigator minimap and visibility toggles; the main toolbar is movable and its placement is captured by the saved workspace state. |
+| A44 CFG-03 | PASS | Reset all preferences, per-page factory-default reset, and JSON import/export of the settings dialog; storage remains JSON-only (no registry). |
 | A45 REGRESSION | PASS | `75 passed` with the full suite; no test was deleted to hide a failure. |
 
 ## Automated verification

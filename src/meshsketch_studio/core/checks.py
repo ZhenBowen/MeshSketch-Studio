@@ -32,6 +32,85 @@ class CheckIssue:
     kind: str
     message: str
     refs: list[Ref] = field(default_factory=list)
+    area: float = 0.0
+    approximate: bool = False
+
+
+def _signed_area(points: list[Vec2]) -> float:
+    total = 0.0
+    for index, point in enumerate(points):
+        nxt = points[(index + 1) % len(points)]
+        total += point.x * nxt.y - nxt.x * point.y
+    return total / 2.0
+
+
+def _is_convex(points: list[Vec2]) -> bool:
+    if len(points) < 3:
+        return False
+    sign = 0.0
+    for index in range(len(points)):
+        a = points[index]
+        b = points[(index + 1) % len(points)]
+        c = points[(index + 2) % len(points)]
+        cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
+        if abs(cross) <= 1e-12:
+            continue
+        if sign == 0.0:
+            sign = 1.0 if cross > 0 else -1.0
+        elif cross * sign < 0:
+            return False
+    return True
+
+
+def _ccw(points: list[Vec2]) -> list[Vec2]:
+    return points if _signed_area(points) >= 0 else list(reversed(points))
+
+
+def _clip_polygon(subject: list[Vec2], clip: list[Vec2]) -> list[Vec2]:
+    output = list(subject)
+    for index in range(len(clip)):
+        a = clip[index]
+        b = clip[(index + 1) % len(clip)]
+
+        def inside(point: Vec2) -> bool:
+            return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x) >= -1e-12
+
+        input_list = output
+        output = []
+        if not input_list:
+            break
+        previous = input_list[-1]
+        for current in input_list:
+            if inside(current):
+                if not inside(previous):
+                    output.append(_intersection(previous, current, a, b))
+                output.append(current)
+            elif inside(previous):
+                output.append(_intersection(previous, current, a, b))
+            previous = current
+    return output
+
+
+def _intersection(p: Vec2, q: Vec2, a: Vec2, b: Vec2) -> Vec2:
+    rx, ry = q.x - p.x, q.y - p.y
+    sx, sy = b.x - a.x, b.y - a.y
+    denominator = rx * sy - ry * sx
+    if abs(denominator) <= 1e-15:
+        return q
+    t = ((a.x - p.x) * sy - (a.y - p.y) * sx) / denominator
+    return Vec2(p.x + t * rx, p.y + t * ry)
+
+
+def polygon_intersection_area(first: list[Vec2], second: list[Vec2]) -> float | None:
+    """Exact area for convex pairs; *None* when either outline is concave."""
+    if len(first) < 3 or len(second) < 3:
+        return None
+    if not (_is_convex(first) and _is_convex(second)):
+        return None
+    clipped = _clip_polygon(_ccw(first), _ccw(second))
+    if len(clipped) < 3:
+        return 0.0
+    return abs(_signed_area(clipped))
 
 
 def measure_refs(layout: Layout, refs: set[Ref]) -> Measurement | None:
@@ -73,12 +152,23 @@ def overlapping_shapes(layout: Layout, tolerance: float = 1e-6) -> list[CheckIss
         for right, b in shapes[index + 1:]:
             overlap_x = min(a[2], b[2]) - max(a[0], b[0])
             overlap_y = min(a[3], b[3]) - max(a[1], b[1])
-            if overlap_x > tolerance and overlap_y > tolerance:
+            if overlap_x <= tolerance or overlap_y <= tolerance:
+                continue
+            area = polygon_intersection_area(left.outline_world(), right.outline_world())
+            if area is None:
+                area = overlap_x * overlap_y
+                approximate = True
+            else:
+                approximate = False
+            if area > tolerance:
                 issues.append(
                     CheckIssue(
                         "overlap",
-                        f"{left.name} overlaps {right.name}",
+                        f"{left.name} overlaps {right.name} ({area:.3f} mm²"
+                        + (", bounding box)" if approximate else ")"),
                         [Ref.shape(left.id), Ref.shape(right.id)],
+                        area=area,
+                        approximate=approximate,
                     )
                 )
     return issues

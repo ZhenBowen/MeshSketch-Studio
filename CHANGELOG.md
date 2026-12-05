@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.0.1] - 2026-12-05
+
+Final acceptance pass. Closes the remaining PARTIAL rows honestly.
+
+### Added
+
+- First-run four-page Quick Start tour (skippable, remembered) and an in-app
+  example library that opens bundled `.msketch` projects.
+- Settings JSON import/export and true factory-default per-page reset.
+- Pre-migration backup: an older schema file is copied to `.schema<N>.bak`
+  before loading.
+- Exact convex polygon overlap area for the geometry checker (AABB fallback is
+  flagged for concave outlines).
+- Movable main toolbar persisted with the workspace state, and floating docks
+  are pulled back on screen when a restored workspace places them off-screen.
+
+### Changed
+
+- Non-uniform scaling is now rejected explicitly (`ValueError`) instead of being
+  silently ignored; the UI surfaces it as a warning.
+- Rotated-mesh hit testing covered by a 1000-query stress test.
+
+### Tests
+
+- 107 passing. Acceptance matrix A01–A45 is now 45 PASS / 0 PARTIAL.
+
 ## [1.0.0] - 2026-12-05
 
 First complete release. Consolidates the workspace shell, structured square/rect

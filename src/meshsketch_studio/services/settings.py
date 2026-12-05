@@ -19,6 +19,7 @@ DEFAULTS: dict[str, Any] = {
     "general.precision": 3,
     "general.units": "mm",
     "general.confirm_delete": True,
+        "general.tour_seen": False,
     "general.restore_workspace": True,
     "canvas.background": "#FFFFFF",
     "canvas.grid_color": "#E2E8F0",

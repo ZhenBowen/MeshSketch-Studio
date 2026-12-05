@@ -291,3 +291,28 @@ def test_highlight_selection_creates_and_clears_group(window, monkeypatch):
 
     window._clear_highlights()
     assert layout.highlights == []
+
+
+def test_toolbar_is_movable(qtbot, tmp_path) -> None:
+    window = MainWindow(Settings(tmp_path / "settings.json"), Translator("en"))
+    qtbot.addWidget(window)
+    assert window._toolbar.isMovable()
+    assert window._toolbar.objectName() == "MainToolBar"
+    window.view.mark_saved()
+    window.close()
+
+
+def test_floating_dock_is_brought_back_on_screen(qtbot, tmp_path) -> None:
+    from PySide6.QtGui import QGuiApplication
+
+    window = MainWindow(Settings(tmp_path / "settings.json"), Translator("en"))
+    window.show()
+    dock = window.project_panel
+    dock.setFloating(True)
+    dock.move(-20000, -20000)
+    window._clamp_floating_docks()
+    frame = dock.frameGeometry()
+    assert any(screen.availableGeometry().intersects(frame) for screen in QGuiApplication.screens())
+    dock.setFloating(False)
+    window.view.mark_saved()
+    window.close()

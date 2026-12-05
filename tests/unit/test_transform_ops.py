@@ -133,3 +133,11 @@ def test_polar_array_places_and_rotates_copies():
     assert points == [(-50.0, 0.0), (0.0, -50.0), (0.0, 0.0), (0.0, 50.0)]
     rotations = sorted(round(s.rotation % 360, 3) for s in layout.shapes)
     assert rotations == [0.0, 90.0, 180.0, 270.0]
+
+
+def test_non_uniform_scale_is_rejected() -> None:
+    layout = Layout(name="L")
+    shape = Shape.from_world_rect(Vec2(0, 0), Vec2(100, 50), "rect")
+    layout.add_shape(shape)
+    with pytest.raises(ValueError):
+        scale_objects(layout, [Ref.shape(shape.id)], 1.0, sx=2.0, sy=1.0)

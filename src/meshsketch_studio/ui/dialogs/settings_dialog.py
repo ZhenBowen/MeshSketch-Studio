@@ -6,6 +6,9 @@ the search box filters both category names and every visible field label.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -13,12 +16,14 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -47,9 +52,51 @@ CATEGORY_KEYS = (
     "advanced",
 )
 
+_FIELD_ATTRS = {
+    "language": "language_combo",
+    "font": "font_combo",
+    "font_size": "font_size",
+    "number_font": "number_font",
+    "precision": "precision",
+    "confirm_delete": "confirm_delete",
+    "restore_workspace": "restore_workspace",
+    "grid_step": "grid_step",
+    "show_grid": "show_grid",
+    "show_axes": "show_axes",
+    "antialias": "antialias",
+    "rubber_band": "rubber_band",
+    "mesh_mode": "mesh_mode",
+    "mesh_nx": "mesh_nx",
+    "mesh_ny": "mesh_ny",
+    "mesh_dx": "mesh_dx",
+    "mesh_dy": "mesh_dy",
+    "shape_stroke_width": "shape_stroke_width",
+    "selection_color": "selection_color",
+    "hover_color": "hover_color",
+    "max_objects": "max_objects",
+    "snap_enabled": "snap_enabled",
+    "snap_threshold": "snap_threshold",
+    "snap_angle": "snap_angle",
+    "snap_to_objects": "snap_objects",
+    "snap_to_grid": "snap_grid",
+    "layer_opacity": "layer_opacity",
+    "annotation_font_size": "annotation_size",
+    "autosave_enabled": "autosave_enabled",
+    "autosave_minutes": "autosave_minutes",
+    "autosave_backups": "autosave_backups",
+    "autosave_recovery": "autosave_recovery",
+    "recent_limit": "recent_limit",
+    "export_format": "export_format",
+    "dpi": "dpi",
+    "transparent": "transparent",
+    "margin": "margin",
+    "render_detail": "render_detail",
+    "diagnostics": "diagnostics",
+}
+
 
 class SettingsDialog(QDialog):
-    def __init__(self, tr, current: dict, parent=None) -> None:
+    def __init__(self, tr, current: dict, parent=None, defaults: dict | None = None) -> None:
         super().__init__(parent)
         self.tr = tr
         self.setWindowTitle(tr("action.settings"))
@@ -81,6 +128,15 @@ class SettingsDialog(QDialog):
         self.category_list.setCurrentRow(0)
         self.search.textChanged.connect(self._filter)
         self._page_snapshots = [self._snapshot(page) for _title, page in self.pages]
+        self._default_snapshots: list[list[object]] | None = None
+        if defaults is not None:
+            # Probe dialog carries the factory values; only the plain values are
+            # reused, paired positionally with this dialog's identical widgets.
+            probe = SettingsDialog(tr, defaults, None, None)
+            self._default_snapshots = [
+                [value for _widget, value in snapshot] for snapshot in probe._page_snapshots
+            ]
+            probe.deleteLater()
 
         hint = QLabel(tr("settings.storage_hint"), self)
         hint.setWordWrap(True)
@@ -93,6 +149,12 @@ class SettingsDialog(QDialog):
         reset_page = QPushButton(tr("settings.reset_page"), self)
         reset_page.clicked.connect(self._reset_current_page)
         buttons.addButton(reset_page, QDialogButtonBox.ButtonRole.ResetRole)
+        import_button = QPushButton(tr("settings.import"), self)
+        import_button.clicked.connect(self._import_settings)
+        buttons.addButton(import_button, QDialogButtonBox.ButtonRole.ActionRole)
+        export_button = QPushButton(tr("settings.export"), self)
+        export_button.clicked.connect(self._export_settings)
+        buttons.addButton(export_button, QDialogButtonBox.ButtonRole.ActionRole)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
@@ -100,6 +162,54 @@ class SettingsDialog(QDialog):
     # ------------------------------------------------------------------
     # Page construction helpers
     # ------------------------------------------------------------------
+    def _apply_values(self, data: dict) -> int:
+        """Apply JSON settings onto the widgets.  Returns the number of fields set."""
+        applied = 0
+        for key, attr in _FIELD_ATTRS.items():
+            if key not in data:
+                continue
+            widget = getattr(self, attr, None)
+            if widget is None:
+                continue
+            value = data[key]
+            if isinstance(widget, QCheckBox):
+                widget.setChecked(bool(value))
+            elif isinstance(widget, QComboBox):
+                widget.setCurrentIndex(max(0, widget.findData(str(value))))
+            elif isinstance(widget, (QSpinBox, QDoubleSpinBox)):
+                widget.setValue(float(value))
+            elif isinstance(widget, QLineEdit):
+                widget.setText(str(value))
+            applied += 1
+        return applied
+
+    def _export_settings(self) -> None:
+        path, _selected = QFileDialog.getSaveFileName(
+            self, self.tr("settings.export"), "meshsketch-settings.json", "JSON (*.json)"
+        )
+        if not path:
+            return
+        try:
+            Path(path).write_text(
+                json.dumps(self.values(), ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, self.tr("settings.import_export"), str(exc))
+
+    def _import_settings(self) -> None:
+        path, _selected = QFileDialog.getOpenFileName(
+            self, self.tr("settings.import"), "", "JSON (*.json)"
+        )
+        if not path:
+            return
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("settings file must contain a JSON object")
+            self._apply_values(data)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, self.tr("settings.import_export"), str(exc))
+
     def _snapshot(self, page: QWidget) -> list[tuple[QWidget, object]]:
         snapshot: list[tuple[QWidget, object]] = []
         for widget in page.findChildren(QWidget):
@@ -121,7 +231,14 @@ class SettingsDialog(QDialog):
         index = self.stack.currentIndex()
         if not (0 <= index < len(self._page_snapshots)):
             return
-        for widget, value in self._page_snapshots[index]:
+        snapshot = self._page_snapshots[index]
+        if self._default_snapshots is not None and index < len(self._default_snapshots):
+            values = self._default_snapshots[index]
+            snapshot = [
+                (widget, values[position] if position < len(values) else value)
+                for position, (widget, value) in enumerate(snapshot)
+            ]
+        for widget, value in snapshot:
             if isinstance(widget, QCheckBox):
                 widget.setChecked(bool(value))
             elif isinstance(widget, QComboBox):

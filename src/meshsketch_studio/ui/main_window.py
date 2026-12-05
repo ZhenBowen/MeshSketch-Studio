@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRectF, Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QColorDialog,
@@ -45,6 +45,7 @@ from ..services.settings import Settings
 from .dialogs.array_dialog import ArrayDialog
 from .dialogs.command_palette import CommandPalette
 from .dialogs.export_dialog import ExportDialog
+from .dialogs.help_dialogs import ExampleLibraryDialog, QuickStartDialog
 from .dialogs.mesh_dialog import MeshDialog
 from .dialogs.settings_dialog import SettingsDialog
 from .panels.layers_panel import LayersPanel
@@ -271,6 +272,7 @@ class MainWindow(QMainWindow):
         act("action.about", self._about)
         act("action.shortcuts", self._show_shortcuts)
         act("action.quick_start", self._show_quick_start)
+        act("action.example_library", self._show_example_library)
         # nudge
         for key, dx, dy in (("nudge.left", -1, 0), ("nudge.right", 1, 0),
                             ("nudge.up", 0, 1), ("nudge.down", 0, -1)):
@@ -410,6 +412,7 @@ class MainWindow(QMainWindow):
 
         help_menu = self._menu(bar, "menu.help")
         help_menu.addAction(self._actions["action.quick_start"])
+        help_menu.addAction(self._actions["action.example_library"])
         help_menu.addAction(self._actions["action.shortcuts"])
         help_menu.addAction(self._actions["action.about"])
 
@@ -422,6 +425,8 @@ class MainWindow(QMainWindow):
         toolbar = QToolBar("Main", self)
         toolbar.setObjectName("MainToolbar")
         toolbar.setMovable(False)
+        toolbar.setObjectName("MainToolBar")
+        toolbar.setMovable(True)
         toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, toolbar)
         self._toolbar = toolbar
@@ -524,49 +529,56 @@ class MainWindow(QMainWindow):
         self.view.statusMessage.emit(self.tr("status.recovered", name=path.name))
         return True
 
-    def _open_settings(self) -> None:
+    def _settings_display_values(self, s: Settings) -> dict:
         current = {
-            "language": self.settings.get("general.language", "zh"),
-            "font": self.settings.get("general.ui_font", "Microsoft YaHei UI"),
-            "font_size": int(self.settings.get("general.ui_font_size", 9)),
-            "number_font": self.settings.get("general.number_font", "Consolas"),
-            "precision": int(self.settings.get("general.precision", 3)),
-            "confirm_delete": bool(self.settings.get("general.confirm_delete", True)),
-            "restore_workspace": bool(self.settings.get("general.restore_workspace", True)),
-            "grid_step": float(self.settings.get("canvas.grid_step", 10.0)),
-            "show_grid": bool(self.settings.get("canvas.show_grid", True)),
-            "show_axes": bool(self.settings.get("canvas.show_axes", True)),
-            "antialias": bool(self.settings.get("canvas.antialias", True)),
-            "rubber_band": bool(self.settings.get("canvas.rubber_band", True)),
-            "mesh_mode": self.settings.get("mesh.default_mode", "square"),
-            "mesh_nx": int(self.settings.get("mesh.default_nx", 20)),
-            "mesh_ny": int(self.settings.get("mesh.default_ny", 15)),
-            "mesh_dx": float(self.settings.get("mesh.default_dx", 20.0)),
-            "mesh_dy": float(self.settings.get("mesh.default_dy", 20.0)),
-            "shape_stroke_width": float(self.settings.get("geometry.default_stroke_width", 0.35)),
-            "selection_color": self.settings.get("selection.color", "#2F80ED"),
-            "hover_color": self.settings.get("selection.hover_color", "#F2994A"),
-            "max_objects": int(self.settings.get("selection.max_objects", 20000)),
-            "snap_enabled": bool(self.settings.get("snap.enabled", True)),
-            "snap_threshold": float(self.settings.get("snap.threshold_px", 8.0)),
-            "snap_angle": float(self.settings.get("snap.angle_deg", 15.0)),
-            "snap_to_objects": bool(self.settings.get("snap.to_objects", True)),
-            "snap_to_grid": bool(self.settings.get("snap.to_grid", False)),
-            "layer_opacity": float(self.settings.get("layers.default_opacity", 1.0)),
-            "annotation_font_size": float(self.settings.get("annotation.default_font_size", 11.0)),
-            "autosave_enabled": bool(self.settings.get("files.autosave_enabled", True)),
-            "autosave_minutes": int(self.settings.get("files.autosave_minutes", 5)),
-            "autosave_backups": int(self.settings.get("files.autosave_backups", 5)),
-            "autosave_recovery": bool(self.settings.get("advanced.autosave_recovery", True)),
-            "recent_limit": int(self.settings.get("files.recent_limit", 10)),
-            "export_format": self.settings.get("export.default_format", "png"),
-            "dpi": int(self.settings.get("export.dpi", 300)),
-            "transparent": bool(self.settings.get("export.transparent", False)),
-            "margin": float(self.settings.get("export.margin", 0.0)),
-            "render_detail": float(self.settings.get("advanced.render_detail", 4.0)),
-            "diagnostics": bool(self.settings.get("advanced.diagnostics", False)),
+            "language": s.get("general.language", "zh"),
+            "font": s.get("general.ui_font", "Microsoft YaHei UI"),
+            "font_size": int(s.get("general.ui_font_size", 9)),
+            "number_font": s.get("general.number_font", "Consolas"),
+            "precision": int(s.get("general.precision", 3)),
+            "confirm_delete": bool(s.get("general.confirm_delete", True)),
+            "restore_workspace": bool(s.get("general.restore_workspace", True)),
+            "grid_step": float(s.get("canvas.grid_step", 10.0)),
+            "show_grid": bool(s.get("canvas.show_grid", True)),
+            "show_axes": bool(s.get("canvas.show_axes", True)),
+            "antialias": bool(s.get("canvas.antialias", True)),
+            "rubber_band": bool(s.get("canvas.rubber_band", True)),
+            "mesh_mode": s.get("mesh.default_mode", "square"),
+            "mesh_nx": int(s.get("mesh.default_nx", 20)),
+            "mesh_ny": int(s.get("mesh.default_ny", 15)),
+            "mesh_dx": float(s.get("mesh.default_dx", 20.0)),
+            "mesh_dy": float(s.get("mesh.default_dy", 20.0)),
+            "shape_stroke_width": float(s.get("geometry.default_stroke_width", 0.35)),
+            "selection_color": s.get("selection.color", "#2F80ED"),
+            "hover_color": s.get("selection.hover_color", "#F2994A"),
+            "max_objects": int(s.get("selection.max_objects", 20000)),
+            "snap_enabled": bool(s.get("snap.enabled", True)),
+            "snap_threshold": float(s.get("snap.threshold_px", 8.0)),
+            "snap_angle": float(s.get("snap.angle_deg", 15.0)),
+            "snap_to_objects": bool(s.get("snap.to_objects", True)),
+            "snap_to_grid": bool(s.get("snap.to_grid", False)),
+            "layer_opacity": float(s.get("layers.default_opacity", 1.0)),
+            "annotation_font_size": float(s.get("annotation.default_font_size", 11.0)),
+            "autosave_enabled": bool(s.get("files.autosave_enabled", True)),
+            "autosave_minutes": int(s.get("files.autosave_minutes", 5)),
+            "autosave_backups": int(s.get("files.autosave_backups", 5)),
+            "autosave_recovery": bool(s.get("advanced.autosave_recovery", True)),
+            "recent_limit": int(s.get("files.recent_limit", 10)),
+            "export_format": s.get("export.default_format", "png"),
+            "dpi": int(s.get("export.dpi", 300)),
+            "transparent": bool(s.get("export.transparent", False)),
+            "margin": float(s.get("export.margin", 0.0)),
+            "render_detail": float(s.get("advanced.render_detail", 4.0)),
+            "diagnostics": bool(s.get("advanced.diagnostics", False)),
         }
-        dialog = SettingsDialog(self.tr, current, self)
+        return current
+
+    def _open_settings(self) -> None:
+        current = self._settings_display_values(self.settings)
+        defaults = self._settings_display_values(
+            Settings(self.settings.path.with_name("__factory_defaults__.json"))
+        )
+        dialog = SettingsDialog(self.tr, current, self, defaults)
         if dialog.exec() != SettingsDialog.DialogCode.Accepted:
             return
         values = dialog.values()
@@ -699,6 +711,9 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, self.tr("action.open"), "", FILE_FILTER)
         if not path:
             return
+        self._open_project_at(Path(path))
+
+    def _open_project_at(self, path: Path) -> None:
         try:
             result = persistence.load_project(Path(path))
         except Exception as exc:  # noqa: BLE001 - surface load errors to the user
@@ -1059,7 +1074,12 @@ class MainWindow(QMainWindow):
         if not ok:
             return
         self.view.begin_edit()
-        count = scale_objects(self.view.document, self._object_refs(), float(factor))
+        try:
+            count = scale_objects(self.view.document, self._object_refs(), float(factor))
+        except ValueError as exc:
+            self.view.cancel_edit()
+            QMessageBox.warning(self, self.tr("dialog.scale"), str(exc))
+            return
         self._finish_transform("Scale", count)
 
     # ------------------------------------------------------------------
@@ -1559,6 +1579,7 @@ class MainWindow(QMainWindow):
                 import base64
 
                 if self.restoreState(base64.b64decode(state.encode("ascii"))):
+                    self._clamp_floating_docks()
                     return
             except Exception:  # noqa: BLE001
                 log.exception("Unable to restore dock layout")
@@ -1603,11 +1624,32 @@ class MainWindow(QMainWindow):
         QMessageBox.information(self, self.tr("action.shortcuts"), "\n".join(lines))
 
     def _show_quick_start(self) -> None:
-        QMessageBox.information(
-            self,
-            self.tr("action.quick_start"),
-            self.tr("help.quick_start_text"),
-        )
+        QuickStartDialog(self.tr, self).exec()
+
+    def _show_example_library(self) -> None:
+        examples = Path(__file__).resolve().parents[3] / "examples"
+        dialog = ExampleLibraryDialog(self.tr, examples, self)
+        if dialog.exec() == ExampleLibraryDialog.DialogCode.Accepted:
+            path = dialog.selected_path()
+            if path is not None and path.exists():
+                self._open_project_at(path)
+
+    def _clamp_floating_docks(self) -> None:
+        screens = QGuiApplication.screens()
+        if not screens:
+            return
+        primary = QGuiApplication.primaryScreen().availableGeometry()
+        for dock in self.findChildren(QDockWidget):
+            if not dock.isFloating():
+                continue
+            frame = dock.frameGeometry()
+            if any(screen.availableGeometry().intersects(frame) for screen in screens):
+                continue
+            dock.move(primary.left() + 40, primary.top() + 40)
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        super().showEvent(event)
+        QTimer.singleShot(0, self._clamp_floating_docks)
 
     def _about(self) -> None:
         QMessageBox.about(

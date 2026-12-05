@@ -70,3 +70,31 @@ def test_settings_dialog_resets_current_page(qtbot) -> None:
     boxes[0].setChecked(not original)
     dialog._reset_current_page()
     assert boxes[0].isChecked() is original
+
+
+def test_reset_page_uses_factory_defaults(qtbot) -> None:
+    dialog = SettingsDialog(
+        Translator("en"),
+        {"language": "zh", "dpi": 150},
+        None,
+        {"language": "en", "dpi": 300},
+    )
+    qtbot.addWidget(dialog)
+    dialog.category_list.setCurrentRow(11)
+    assert dialog.stack.currentIndex() == 11
+    dialog.dpi.setValue(600)
+    dialog._reset_current_page()
+    assert dialog.dpi.value() == 300
+    dialog.category_list.setCurrentRow(0)
+    dialog._reset_current_page()
+    assert dialog.language_combo.currentData() == "en"
+
+
+def test_apply_values_from_json_mapping(qtbot) -> None:
+    dialog = SettingsDialog(Translator("en"), {})
+    qtbot.addWidget(dialog)
+    applied = dialog._apply_values({"language": "en", "mesh_nx": 42, "dpi": 600, "snap_enabled": False})
+    assert applied == 4
+    assert dialog.values()["mesh_nx"] == 42
+    assert dialog.values()["dpi"] == 600
+    assert dialog.values()["snap_enabled"] is False

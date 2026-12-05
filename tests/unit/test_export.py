@@ -4,10 +4,11 @@ from pathlib import Path
 
 import pytest
 
+from PySide6.QtCore import QRectF
 from PySide6.QtGui import QImage, QPainter
 
 from meshsketch_studio.canvas.renderer import DocumentRenderer
-from meshsketch_studio.core.document import Document
+from meshsketch_studio.core.document import Document, Layout
 from meshsketch_studio.core.entities import Shape
 from meshsketch_studio.core.mathutil import Vec2
 from meshsketch_studio.services.export import (
@@ -127,3 +128,29 @@ def test_custom_export_bounds(tmp_path: Path) -> None:
         _paint_factory(layout, 150 / 25.4),
     )
     assert (result.width_px, result.height_px) == (591, 295)
+
+
+def test_export_skips_layers_with_export_disabled(tmp_path) -> None:
+    layout = Layout(name="L")
+    layer = layout.layers[0]
+    layer.export_enabled = False
+    shape = Shape.from_world_rect(Vec2(10, 10), Vec2(80, 60), "rect")
+    layout.add_shape(shape)
+    path = tmp_path / "hidden.png"
+    result = export_document(
+        layout,
+        ExportOptions(fmt="png", path=str(path), dpi=100),
+        lambda painter: DocumentRenderer(layout).draw(
+            painter,
+            QRectF(0, 0, 100, 80),
+            scale=100 / 25.4,
+            export_mode=True,
+            include_selection=False,
+            draw_handles=False,
+        ),
+    )
+    image = QImage(str(path))
+    assert not image.isNull()
+    pixel = image.pixelColor(image.width() // 2, image.height() // 2)
+    assert (pixel.red(), pixel.green(), pixel.blue()) != (220, 230, 241)
+    assert result.width_px > 0

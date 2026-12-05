@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from meshsketch_studio.core.checks import measure_refs, out_of_plate, overlapping_shapes
 from meshsketch_studio.core.document import Layout, Ref
 from meshsketch_studio.core.entities import Shape
@@ -46,3 +48,28 @@ def test_out_of_plate_detects_shape_outside():
     layout.add_shape(outside)
     issues = out_of_plate(layout)
     assert [issue.message for issue in issues] == [f"{outside.name} is outside the plate"]
+
+
+def test_overlap_area_is_exact_for_axis_aligned_rectangles() -> None:
+    layout = Layout(name="L")
+    left = Shape.from_world_rect(Vec2(0, 0), Vec2(100, 100), "rect")
+    right = Shape.from_world_rect(Vec2(50, 50), Vec2(150, 150), "rect")
+    layout.add_shape(left)
+    layout.add_shape(right)
+    issues = overlapping_shapes(layout)
+    assert len(issues) == 1
+    assert issues[0].area == pytest.approx(2500.0)
+    assert issues[0].approximate is False
+
+
+def test_overlap_area_is_exact_for_rotated_rectangles() -> None:
+    layout = Layout(name="L")
+    left = Shape.from_world_rect(Vec2(0, 0), Vec2(100, 100), "rect")
+    right = Shape.from_world_rect(Vec2(50, 50), Vec2(150, 150), "rect")
+    right.rotate_by(45, Vec2(100, 100))
+    layout.add_shape(left)
+    layout.add_shape(right)
+    issues = overlapping_shapes(layout)
+    assert issues
+    assert issues[0].area > 0
+    assert issues[0].approximate is False

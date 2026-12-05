@@ -117,3 +117,21 @@ def test_large_mesh_counts_are_fast():
     assert mesh.node_count == 1_002_001
     assert mesh.edge_count == 2_002_000
     assert elapsed < 1.0
+
+
+def test_rotated_mesh_hit_test_is_fast_and_local() -> None:
+    import time
+
+    mesh = Mesh(nx=100, ny=100, dx=10, dy=10)
+    mesh.set_rotation(30)
+    start = time.perf_counter()
+    hits = 0
+    for index in range(1000):
+        x = (index % 100) * 10 + 5
+        y = (index // 100) * 10 + 5
+        hit = mesh.hit_test_local(Vec2(x, y), 3.0, True, True, True)
+        if hit is not None:
+            hits += 1
+    elapsed = time.perf_counter() - start
+    assert hits == 1000
+    assert elapsed < 2.0, f"rotated hit testing took {elapsed:.3f}s"

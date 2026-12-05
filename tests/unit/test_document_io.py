@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from pathlib import Path
 
 import pytest
@@ -144,3 +146,20 @@ def test_mesh_regeneration_clamps_stored_refs():
     assert group.refs == [expected]
     assert selection.refs == [expected]
     assert layout.ref_exists(expected)
+
+
+def test_migration_keeps_original_file_as_backup(tmp_path, monkeypatch) -> None:
+    from meshsketch_studio.services import persistence
+
+    project = Project(name="Legacy")
+    payload = json.loads(persistence.serialize_project(project))
+    payload["schema_version"] = 1
+    path = tmp_path / "legacy.msketch"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(persistence, "SCHEMA_VERSION", 2)
+    result = persistence.load_project(path)
+    assert result.migrated is True
+    assert result.header["original_schema"] == 1
+    backup = tmp_path / "legacy.msketch.schema1.bak"
+    assert backup.exists()
+    assert json.loads(backup.read_text(encoding="utf-8"))["schema_version"] == 1
