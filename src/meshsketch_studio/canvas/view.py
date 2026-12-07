@@ -103,6 +103,39 @@ class CanvasView(QGraphicsView):
         self.zoom_to_fit()
         self.documentReplaced.emit()
 
+    def set_undo_stack(self, stack: UndoStack) -> None:
+        """Bind another history stack, so each layout keeps its own (HIST-01)."""
+        if stack is self.undo_stack:
+            return
+        self.undo_stack = stack
+        self.undo_stack.add_listener(self._on_undo_changed)
+        self.documentChanged.emit("")
+
+    def capture_camera(self) -> None:
+        """Store the current view in the document so it can be restored."""
+        if self.document is None:
+            return
+        centre = self.mapToScene(self.viewport().rect().center())
+        camera = self.document.camera
+        camera.center_x = float(centre.x())
+        camera.center_y = float(centre.y())
+        camera.scale = float(self.pixels_per_mm)
+        camera.stored = True
+
+    def restore_camera(self) -> bool:
+        """Apply a previously captured view; returns False when none is stored."""
+        if self.document is None:
+            return False
+        camera = self.document.camera
+        if not camera.stored or camera.scale <= 0:
+            return False
+        scale = max(self._zoom_min, min(self._zoom_max, camera.scale))
+        self.setTransform(QTransform(scale, 0.0, 0.0, -scale, 0.0, 0.0))
+        self.centerOn(QPointF(camera.center_x, camera.center_y))
+        self.zoomChanged.emit(self.pixels_per_mm)
+        self.viewport().update()
+        return True
+
     def _on_undo_changed(self) -> None:
         if self.document is None:
             return

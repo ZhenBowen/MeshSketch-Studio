@@ -442,3 +442,65 @@ def test_switching_target_drops_incompatible_selection_but_keeps_highlights(wind
     window._apply_selection_filter("geometry", "object")
     assert window.view.selection == set()
     assert layout.highlights[0].refs == [cell]
+
+
+def test_each_layout_keeps_its_own_undo_history(window) -> None:
+    """ARC-01 / HIST-01: switching layouts must not discard history."""
+    first = window.view.document
+    window._add_mesh(Mesh(nx=4, ny=3, dx=10.0, dy=10.0))
+    window._add_mesh(Mesh(nx=2, ny=2, dx=10.0, dy=10.0))
+    assert window.view.undo_stack.count == 2
+
+    window._new_layout()
+    second = window.view.document
+    assert second is not first
+    assert window.view.undo_stack.count == 0
+
+    window._activate_layout(first)
+    assert window.view.document is first
+    assert window.view.undo_stack.count == 2
+    window._undo()
+    assert len(window.view.document.meshes) == 1
+
+
+def test_camera_is_stored_per_layout_and_restored(window) -> None:
+    first = window.view.document
+    window._add_mesh(Mesh(nx=4, ny=3, dx=10.0, dy=10.0))
+    window.view.set_zoom(7.5)
+    window.view.capture_camera()
+    stored = first.camera
+    assert stored.stored is True
+    assert stored.scale == pytest.approx(7.5, rel=1e-6)
+
+    window._new_layout()
+    window._activate_layout(first)
+    assert window.view.pixels_per_mm == pytest.approx(7.5, rel=1e-6)
+
+
+def test_undo_history_is_not_shared_between_layouts(window) -> None:
+    first = window.view.document
+    window._add_mesh(Mesh(nx=2, ny=2, dx=10.0, dy=10.0))
+    window._new_layout()
+    window._add_mesh(Mesh(nx=3, ny=3, dx=10.0, dy=10.0))
+    window._undo()
+    # Undo restores a snapshot, so read the canvas document, not the old object.
+    assert len(window.view.document.meshes) == 0
+    window._activate_layout(first)
+    assert len(window.view.document.meshes) == 1
+
+
+def test_top_level_menus_match_ui05(window) -> None:
+    """UI-05 lists thirteen top-level menus in a fixed order."""
+    import re
+
+    titles = [action.text() for action in window.menuBar().actions() if action.text()]
+    titles = [re.sub(r"\(&.\)$", "", title).replace("&", "") for title in titles]
+    expected = ["文件", "编辑", "几何", "网格", "选择", "变换", "样式", "标注",
+                "视图", "导出", "工具", "设置", "帮助"]
+    assert titles == expected
+
+
+def test_recent_projects_menu_is_wired(window) -> None:
+    window._rebuild_recent_menu()
+    actions = window._recent_menu.actions()
+    assert actions, "the recent-projects menu should never be empty"

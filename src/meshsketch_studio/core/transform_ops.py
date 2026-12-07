@@ -10,8 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .document import Layout, Ref
-from .entities import Shape
-from .mathutil import Vec2
+from .entities import Shape, ShapeType
+from .mathutil import Vec2, rotate
 from .mesh import Mesh
 
 Bounds = tuple[float, float, float, float]
@@ -189,50 +189,75 @@ def mirror_objects(layout: Layout, refs: list[Ref] | set[Ref], axis: str = "x") 
     return len(shapes)
 
 
-_SCALE_KEYS = ("w", "h", "r", "rx", "ry")
+class ScaleConversionRequired(ValueError):
+    """Non-uniform scaling would change an object's type.
+
+    TR-02 allows either rejecting the operation or converting explicitly, but
+    never converting silently, so the caller decides.
+    """
+
+    def __init__(self, kind: str, count: int) -> None:
+        super().__init__(f"non-uniform scaling would convert {count} {kind} object(s)")
+        self.kind = kind
+        self.count = count
 
 
 def scale_objects(layout: Layout, refs: list[Ref] | set[Ref], factor: float,
                   center: Vec2 | None = None, *, sx: float | None = None,
-                  sy: float | None = None) -> int:
-    """Uniformly scale selected shapes about their common centre.
+                  sy: float | None = None, allow_conversion: bool = False) -> int:
+    """Scale selected shapes and whole meshes about their common centre.
 
-    Non-uniform scaling is rejected explicitly: the data model (shared square
-    cells, circular radii and rotated anchors) cannot represent anisotropic
-    geometry without silently changing mesh topology.
+    Uniform scaling is always allowed.  Non-uniform scaling is supported
+    (TR-02 MUST) but would turn a circle into an ellipse, a square into a
+    rectangle and a square-cell mesh into a rectangular one, so it raises
+    :class:`ScaleConversionRequired` unless ``allow_conversion`` is set.
+    Grid counts are never changed, so element references stay valid.
     """
     sx = factor if sx is None else float(sx)
     sy = factor if sy is None else float(sy)
     if sx <= 0.0 or sy <= 0.0 or factor <= 0.0:
         raise ValueError("scale factor must be positive")
-    if abs(sx - sy) > 1e-12:
-        raise ValueError("non-uniform scaling is not supported")
-    factor = sx
+    non_uniform = abs(sx - sy) > 1e-12
     entries = selected_objects(layout, refs)
-    shapes = [e.obj for e in entries if e.kind == "shape"]
-    if not shapes:
+    if not entries:
         return 0
+    shapes = [e.obj for e in entries if e.kind == "shape"]
+    meshes = [e.obj for e in entries if e.kind == "mesh"]
+
+    if non_uniform and not allow_conversion:
+        circles = [s for s in shapes if s.type == ShapeType.CIRCLE.value]
+        squares = [s for s in shapes if s.type == ShapeType.SQUARE.value]
+        square_meshes = [m for m in meshes if m.mode == "square"]
+        if circles:
+            raise ScaleConversionRequired("circle", len(circles))
+        if squares:
+            raise ScaleConversionRequired("square", len(squares))
+        if square_meshes:
+            raise ScaleConversionRequired("mesh", len(square_meshes))
+
     if center is None:
-        box = _union_bounds([e for e in entries if e.kind == "shape"])
+        box = _union_bounds(entries)
         center = Vec2((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0)
+
     for shape in shapes:
-        data = shape.to_dict()
-        for key in _SCALE_KEYS:
-            if key in data["params"]:
-                data["params"][key] = float(data["params"][key]) * factor
-        points = data["params"].get("points")
-        if isinstance(points, list):
-            data["params"]["points"] = [[float(p[0]) * factor, float(p[1]) * factor] for p in points]
-        offset = data["params"].get("anchor_offset")
-        if isinstance(offset, list) and len(offset) == 2:
-            data["params"]["anchor_offset"] = [float(offset[0]) * factor, float(offset[1]) * factor]
-        data["pos"][0] = center.x + (float(data["pos"][0]) - center.x) * factor
-        data["pos"][1] = center.y + (float(data["pos"][1]) - center.y) * factor
-        updated = Shape.from_dict(data)
-        shape.params = updated.params
-        shape.pos = updated.pos
-        shape.rotation = updated.rotation
-    return len(shapes)
+        shape.scale_by(sx, sy, center)
+    for mesh in meshes:
+        # Cell sizes change, counts do not, so node/edge/cell references keep
+        # pointing at the same element (MESH-04).
+        world_centre = mesh.local_to_world(Vec2(mesh.width / 2.0, mesh.height / 2.0))
+        target = Vec2(
+            center.x + (world_centre.x - center.x) * sx,
+            center.y + (world_centre.y - center.y) * sy,
+        )
+        original_dx, original_dy = mesh.dx, mesh.dy
+        if non_uniform and mesh.mode == "square":
+            # The caller accepted the conversion to a rectangular mesh.
+            mesh.set_mode("rect")
+        mesh.set_dx(original_dx * sx)
+        mesh.set_dy(original_dy * sy)
+        new_local_centre = Vec2(mesh.width / 2.0, mesh.height / 2.0)
+        mesh.origin = target - rotate(new_local_centre, mesh.rotation)
+    return len(shapes) + len(meshes)
 
 
 def array_objects(layout: Layout, refs: list[Ref] | set[Ref], rows: int, cols: int,

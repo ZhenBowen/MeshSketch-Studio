@@ -29,7 +29,9 @@ from ..core.ids import new_id
 from ..core.mathutil import Vec2
 from ..core.mesh import Mesh
 from ..core.style import StyleBrush, shape_preset
+from ..core.undo import UndoStack
 from ..core.transform_ops import (
+    ScaleConversionRequired,
     align_objects,
     array_objects,
     distribute_objects,
@@ -41,7 +43,7 @@ from ..services import persistence
 from ..services.export import ExportOptions, export_document
 from ..services.i18n import Translator
 from ..services.logging_setup import get_logger
-from ..services.paths import autosave_dir
+from ..services.paths import autosave_dir, recent_file
 from ..services.settings import Settings
 from .dialogs.array_dialog import ArrayDialog
 from .dialogs.command_palette import CommandPalette
@@ -81,6 +83,8 @@ class MainWindow(QMainWindow):
         self._filter_category = "geometry"
         self._filter_subtype = "object"
         self._filter_last = {"geometry": "object", "grid": "node"}
+        # ARC-01: every layout owns its undo history.
+        self._undo_stacks: dict[str, UndoStack] = {}
 
         self.setObjectName("MainWindow")
         self.resize(1440, 900)
@@ -213,6 +217,7 @@ class MainWindow(QMainWindow):
         act("action.save", self._save, "Ctrl+S")
         act("action.save_as", self._save_as, "Ctrl+Shift+S")
         act("action.export", self._export, "Ctrl+E")
+        act("action.close_project", self._close_project, "Ctrl+W")
         act("action.exit", self.close, "Ctrl+Q")
         # Edit
         act("action.undo", self._undo, "Ctrl+Z")
@@ -315,11 +320,11 @@ class MainWindow(QMainWindow):
         files = self._menu(bar, "menu.file")
         files.addAction(self._actions["action.new"])
         files.addAction(self._actions["action.open"])
+        self._recent_menu = files.addMenu(self.tr("menu.recent"))
         files.addSeparator()
         files.addAction(self._actions["action.save"])
         files.addAction(self._actions["action.save_as"])
-        files.addSeparator()
-        files.addAction(self._actions["action.export"])
+        files.addAction(self._actions["action.close_project"])
         files.addSeparator()
         files.addAction(self._actions["action.exit"])
 
@@ -332,27 +337,15 @@ class MainWindow(QMainWindow):
         edit.addSeparator()
         edit.addAction(self._actions["action.select_all"])
         edit.addAction(self._actions["action.deselect"])
-        edit.addSeparator()
-        self._style_menu = edit.addMenu(self.tr("menu.style"))
-        self._style_menu.addAction(self._actions["action.style_fill"])
-        self._style_menu.addAction(self._actions["action.style_stroke"])
-        self._style_menu.addAction(self._actions["action.style_copy"])
-        self._style_menu.addAction(self._actions["action.style_paste"])
-        self._style_presets_menu = self._style_menu.addMenu(self.tr("menu.style_presets"))
-        for preset in ("sketch", "solid", "outline"):
-            self._style_presets_menu.addAction(self._actions[f"action.style_preset.{preset}"])
 
         geometry = self._menu(bar, "menu.geometry")
-        for key in ("action.new_mesh",):
-            geometry.addAction(self._actions[key])
-        geometry.addSeparator()
         for key in ("tool.rect", "tool.square", "tool.circle", "tool.ellipse", "tool.triangle",
                     "tool.line", "tool.arrow", "tool.polyline", "tool.polygon", "tool.arc",
                     "tool.point"):
             geometry.addAction(self._actions[key])
-        geometry.addSeparator()
-        geometry.addAction(self._actions["action.measure"])
-        geometry.addAction(self._actions["action.check"])
+
+        mesh = self._menu(bar, "menu.mesh")
+        mesh.addAction(self._actions["action.new_mesh"])
 
         selection = self._menu(bar, "menu.selection")
         for key in ("action.select_all", "action.deselect", "action.delete"):
@@ -391,6 +384,19 @@ class MainWindow(QMainWindow):
         for key in ("nudge.left", "nudge.right", "nudge.up", "nudge.down"):
             transform.addAction(self._actions[key])
 
+        style = self._menu(bar, "menu.style")
+        style.addAction(self._actions["action.style_fill"])
+        style.addAction(self._actions["action.style_stroke"])
+        style.addAction(self._actions["action.style_copy"])
+        style.addAction(self._actions["action.style_paste"])
+        self._style_presets_menu = style.addMenu(self.tr("menu.style_presets"))
+        for preset in ("sketch", "solid", "outline"):
+            self._style_presets_menu.addAction(self._actions[f"action.style_preset.{preset}"])
+        style.addSeparator()
+        style.addAction(self._actions["action.highlight_add"])
+        style.addAction(self._actions["action.highlight_toggle"])
+        style.addAction(self._actions["action.highlight_clear"])
+
         annotation = self._menu(bar, "menu.annotation")
         annotation.addAction(self._actions["action.add_text"])
         annotation.addSeparator()
@@ -418,9 +424,18 @@ class MainWindow(QMainWindow):
         self._layouts_menu = view.addMenu(self.tr("menu.layouts"))
         view.addAction(self._actions["action.new_layout"])
 
+        export = self._menu(bar, "menu.export")
+        export.addAction(self._actions["action.export"])
+
+        tools = self._menu(bar, "menu.tools")
+        tools.addAction(self._actions["action.measure"])
+        tools.addAction(self._actions["action.check"])
+        tools.addSeparator()
+        tools.addAction(self._actions["action.snap_toggle"])
+        tools.addAction(self._actions["action.quick_search"])
+
         settings = self._menu(bar, "menu.settings")
         settings.addAction(self._actions["action.settings"])
-        settings.addAction(self._actions["action.quick_search"])
         settings.addSeparator()
         settings.addAction(self._actions["action.reset_layout"])
         settings.addAction(self._actions["action.reset_prefs"])
@@ -430,6 +445,7 @@ class MainWindow(QMainWindow):
         help_menu.addAction(self._actions["action.example_library"])
         help_menu.addAction(self._actions["action.shortcuts"])
         help_menu.addAction(self._actions["action.about"])
+        self._rebuild_recent_menu()
 
     def _menu(self, bar, key: str):
         menu = bar.addMenu(self.tr(key))
@@ -508,10 +524,10 @@ class MainWindow(QMainWindow):
             self._presets_menu.setTitle(tr("menu.presets"))
         if getattr(self, "_selection_sets_menu", None) is not None:
             self._selection_sets_menu.setTitle(tr("menu.selection_sets"))
-        if getattr(self, "_style_menu", None) is not None:
-            self._style_menu.setTitle(tr("menu.style"))
         if getattr(self, "_style_presets_menu", None) is not None:
             self._style_presets_menu.setTitle(tr("menu.style_presets"))
+        if getattr(self, "_recent_menu", None) is not None:
+            self._recent_menu.setTitle(tr("menu.recent"))
         for key, action in self._actions.items():
             action.setText(tr(key))
         for dock in (self.project_panel, self.layers_panel, self.properties_panel):
@@ -713,8 +729,33 @@ class MainWindow(QMainWindow):
             return
         self.project = Project()
         self.current_path = None
+        self._undo_stacks.clear()
+        self.view.set_undo_stack(self._undo_stack_for(self.project.active_layout.id))
         self.view.new_document(self.project.active_layout)
         self._refresh_all()
+
+    def _close_project(self) -> None:
+        """Close the current project and return to an empty workspace."""
+        if not self._maybe_save():
+            return
+        self._new_project()
+
+    def _rebuild_recent_menu(self) -> None:
+        menu = getattr(self, "_recent_menu", None)
+        if menu is None:
+            return
+        menu.clear()
+        recent = persistence.RecentFiles(
+            recent_file(), limit=int(self.settings.get("files.recent_limit", 10))
+        )
+        paths = [p for p in recent.items if Path(p).exists()]
+        if not paths:
+            empty = menu.addAction(self.tr("menu.recent_empty"))
+            empty.setEnabled(False)
+            return
+        for path in paths:
+            action = menu.addAction(path)
+            action.triggered.connect(lambda _c=False, target=path: self._open_project_at(Path(target)))
 
     def _new_layout(self) -> None:
         if self.project is None:
@@ -722,11 +763,24 @@ class MainWindow(QMainWindow):
         layout = self.project.add_layout()
         self._activate_layout(layout)
 
+    def _undo_stack_for(self, layout_id: str) -> UndoStack:
+        """Each layout keeps its own history (ARC-01 / HIST-01)."""
+        stack = self._undo_stacks.get(layout_id)
+        if stack is None:
+            stack = UndoStack(capacity=int(self.settings.get("undo.capacity", 100)))
+            self._undo_stacks[layout_id] = stack
+        return stack
+
     def _activate_layout(self, layout: Layout) -> None:
         if self.project is None:
             return
+        self.view.capture_camera()
         self.project.active_layout_id = layout.id
-        self.view.new_document(layout)
+        self.view.set_undo_stack(self._undo_stack_for(layout.id))
+        self.view.set_document(layout, keep_view=True)
+        self.view.tools.set_tool("select")
+        if not self.view.restore_camera():
+            self.view.zoom_to_fit()
         self._refresh_all()
 
     def _rebuild_layouts_menu(self) -> None:
@@ -759,7 +813,13 @@ class MainWindow(QMainWindow):
             return
         self.project = result.project
         self.current_path = Path(path)
+        self._undo_stacks.clear()
+        self.view.set_undo_stack(self._undo_stack_for(self.project.active_layout.id))
         self.view.new_document(self.project.active_layout)
+        persistence.RecentFiles(
+            recent_file(), limit=int(self.settings.get("files.recent_limit", 10))
+        ).add(path)
+        self._rebuild_recent_menu()
         if result.warnings:
             self.statusBar().showMessage("; ".join(result.warnings), 8000)
         self._refresh_all()
@@ -778,6 +838,7 @@ class MainWindow(QMainWindow):
             return
         self.view.mark_saved()
         self.statusBar().showMessage(self.tr("message.saved"), 3000)
+        self._rebuild_recent_menu()
         self._update_title()
 
     def _save_as(self) -> None:
@@ -834,6 +895,7 @@ class MainWindow(QMainWindow):
         if self.project is None or self.view.document is None:
             return
         current = self.view.document
+        self.view.capture_camera()
         for index, layout in enumerate(self.project.layouts):
             if layout.id == current.id:
                 self.project.layouts[index] = current
@@ -1105,14 +1167,39 @@ class MainWindow(QMainWindow):
     def _scale_selection(self) -> None:
         if self.view.document is None or not self.view.selection:
             return
-        factor, ok = QInputDialog.getDouble(
-            self, self.tr("dialog.scale"), self.tr("dialog.scale_factor"), 2.0, 0.01, 1000.0, 3
+        sx, ok = QInputDialog.getDouble(
+            self, self.tr("dialog.scale"), self.tr("dialog.scale_sx"), 2.0, 0.01, 1000.0, 3
+        )
+        if not ok:
+            return
+        sy, ok = QInputDialog.getDouble(
+            self, self.tr("dialog.scale"), self.tr("dialog.scale_sy"), sx, 0.01, 1000.0, 3
         )
         if not ok:
             return
         self.view.begin_edit()
+        allow_conversion = False
         try:
-            count = scale_objects(self.view.document, self._object_refs(), float(factor))
+            count = scale_objects(self.view.document, self._object_refs(), 1.0, sx=sx, sy=sy)
+        except ScaleConversionRequired as exc:
+            answer = QMessageBox.question(
+                self,
+                self.tr("dialog.scale"),
+                self.tr("dialog.scale_convert", kind=exc.kind, count=exc.count),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                self.view.cancel_edit()
+                return
+            allow_conversion = True
+            try:
+                count = scale_objects(self.view.document, self._object_refs(), 1.0,
+                                      sx=sx, sy=sy, allow_conversion=True)
+            except ValueError as inner:
+                self.view.cancel_edit()
+                QMessageBox.warning(self, self.tr("dialog.scale"), str(inner))
+                return
         except ValueError as exc:
             self.view.cancel_edit()
             QMessageBox.warning(self, self.tr("dialog.scale"), str(exc))

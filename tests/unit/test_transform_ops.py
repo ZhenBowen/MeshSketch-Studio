@@ -7,6 +7,7 @@ from meshsketch_studio.core.entities import Shape
 from meshsketch_studio.core.mathutil import Vec2
 from meshsketch_studio.core.mesh import Mesh
 from meshsketch_studio.core.transform_ops import (
+    ScaleConversionRequired,
     align_objects,
     distribute_objects,
     mirror_objects,
@@ -135,9 +136,63 @@ def test_polar_array_places_and_rotates_copies():
     assert rotations == [0.0, 90.0, 180.0, 270.0]
 
 
-def test_non_uniform_scale_is_rejected() -> None:
+def test_non_uniform_scale_stretches_a_rectangle() -> None:
+    """TR-02 MUST: non-uniform scaling is supported for shapes that can hold it."""
     layout = Layout(name="L")
     shape = Shape.from_world_rect(Vec2(0, 0), Vec2(100, 50), "rect")
     layout.add_shape(shape)
-    with pytest.raises(ValueError):
-        scale_objects(layout, [Ref.shape(shape.id)], 1.0, sx=2.0, sy=1.0)
+    assert scale_objects(layout, [Ref.shape(shape.id)], 1.0, sx=2.0, sy=1.0) == 1
+    assert shape.type == "rect"
+    assert float(shape.params["w"]) == pytest.approx(200.0)
+    assert float(shape.params["h"]) == pytest.approx(50.0)
+
+
+def test_non_uniform_scale_on_circle_requires_explicit_conversion() -> None:
+    layout = Layout(name="L")
+    circle = Shape.from_center_radius(Vec2(0, 0), 10.0)
+    layout.add_shape(circle)
+    with pytest.raises(ScaleConversionRequired) as info:
+        scale_objects(layout, [Ref.shape(circle.id)], 1.0, sx=2.0, sy=1.0)
+    assert info.value.kind == "circle"
+    assert circle.type == "circle"
+
+    scale_objects(layout, [Ref.shape(circle.id)], 1.0, sx=2.0, sy=1.0, allow_conversion=True)
+    assert circle.type == "ellipse"
+    assert float(circle.params["rx"]) == pytest.approx(20.0)
+    assert float(circle.params["ry"]) == pytest.approx(10.0)
+
+
+def test_non_uniform_scale_on_square_requires_explicit_conversion() -> None:
+    layout = Layout(name="L")
+    square = Shape.from_world_rect(Vec2(0, 0), Vec2(20, 20), "square")
+    layout.add_shape(square)
+    with pytest.raises(ScaleConversionRequired) as info:
+        scale_objects(layout, [Ref.shape(square.id)], 1.0, sx=3.0, sy=1.0)
+    assert info.value.kind == "square"
+    assert square.type == "square"
+
+    scale_objects(layout, [Ref.shape(square.id)], 1.0, sx=3.0, sy=1.0, allow_conversion=True)
+    assert square.type == "rect"
+
+
+def test_uniform_scale_scales_a_whole_mesh_and_keeps_counts() -> None:
+    layout = Layout(name="L")
+    mesh = Mesh(nx=4, ny=3, dx=10.0, dy=10.0)
+    mesh.origin = Vec2(0.0, 0.0)
+    layout.add_mesh(mesh)
+    assert scale_objects(layout, [Ref.mesh(mesh.id)], 2.0) == 1
+    assert (mesh.nx, mesh.ny) == (4, 3)
+    assert mesh.dx == pytest.approx(20.0)
+    assert mesh.dy == pytest.approx(20.0)
+    assert mesh.width == pytest.approx(80.0)
+
+
+def test_non_uniform_scale_on_square_mesh_requires_explicit_conversion() -> None:
+    layout = Layout(name="L")
+    mesh = Mesh(nx=4, ny=3, dx=10.0, dy=10.0)
+    layout.add_mesh(mesh)
+    with pytest.raises(ScaleConversionRequired) as info:
+        scale_objects(layout, [Ref.mesh(mesh.id)], 1.0, sx=2.0, sy=1.0)
+    assert info.value.kind == "mesh"
+    assert mesh.mode == "square"
+    assert mesh.dx == pytest.approx(10.0)

@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+### Fixed (batch 3 — transforms, layouts, menus)
+
+- **TR-02**: non-uniform scaling was rejected for every object, although the
+  requirement lists it as MUST. Rectangles, ellipses, polygons, polylines,
+  lines, triangles and points now scale anisotropically. Circles, squares and
+  square-cell meshes raise `ScaleConversionRequired` and the UI asks before
+  converting them. Whole meshes can now be scaled uniformly without changing
+  their counts, so element references stay valid.
+- Deleted `core/ops.py`. Nothing imported it and its `scale`/`rotate`/
+  `translate`/`align`/`distribute` contradicted `core/transform_ops.py`
+  (NFR-03 forbids two conflicting implementations of one feature).
+- **ARC-01 / HIST-01**: switching layouts cleared the undo history. Each
+  layout now owns its stack, and the view is stored in `Layout.camera` and
+  restored when the layout is activated again.
+- **UI-05**: added the missing Mesh, Style, Export and Tools top-level menus
+  (Style was buried in Edit, Export in File, Mesh had a single action inside
+  Geometry), plus File > Recent projects and Close project. `RecentFiles` was
+  dead code and is now wired.
+
+### Tests
+
+- 131 passing (was 122).
+
 ### Fixed (batch 2 — layout and selection)
 
 - **UI-01**: Properties was docked at the right edge of the window. UI-01

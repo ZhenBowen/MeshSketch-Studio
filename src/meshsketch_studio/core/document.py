@@ -297,9 +297,15 @@ class Camera:
     center_x: float = 0.0
     center_y: float = 0.0
     scale: float = 3.0  # pixels per millimetre
+    stored: bool = False  # True once a view has actually been captured
 
     def to_dict(self) -> dict:
-        return {"cx": self.center_x, "cy": self.center_y, "scale": self.scale}
+        return {
+            "cx": self.center_x,
+            "cy": self.center_y,
+            "scale": self.scale,
+            "stored": self.stored,
+        }
 
     @classmethod
     def from_dict(cls, data: dict | None) -> "Camera":
@@ -308,6 +314,7 @@ class Camera:
             float(data.get("cx", 0.0)),
             float(data.get("cy", 0.0)),
             float(data.get("scale", 3.0)),
+            bool(data.get("stored", False)),
         )
 
 
