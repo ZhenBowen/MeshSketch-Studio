@@ -252,9 +252,15 @@ class SelectionSet:
     id: str = field(default_factory=lambda: new_id("ss_"))
     name: str = "Selection"
     refs: list[Ref] = field(default_factory=list)
+    description: str = ""
 
     def to_dict(self) -> dict:
-        return {"id": self.id, "name": self.name, "refs": refs_to_dict(self.refs)}
+        return {
+            "id": self.id,
+            "name": self.name,
+            "refs": refs_to_dict(self.refs),
+            "description": self.description,
+        }
 
     @classmethod
     def from_dict(cls, data: dict) -> "SelectionSet":
@@ -262,6 +268,7 @@ class SelectionSet:
             id=str(data.get("id") or new_id("ss_")),
             name=str(data.get("name", "Selection")),
             refs=refs_from_dict(data.get("refs", [])),
+            description=str(data.get("description", "")),
         )
 
 

@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+### Fixed (batch 4 — export)
+
+- **EXP-01**: CSV was a single file with no `mesh_id`, no unit column and,
+  most importantly, no cell connectivity. It is now written as separate
+  tables — `nodes.csv`, `edges.csv`, `cells.csv` (four node connections in
+  counter-clockwise order), `shapes.csv`, `selection_sets.csv`,
+  `highlights.csv` and `annotations.csv` — with `mesh_id` so ids from
+  different meshes cannot collide, and full round-trip precision instead of
+  six-decimal rounding.
+- **EXP-02**: the export dialog had no content switches at all. Grid lines,
+  nodes, geometry, numbering, markers, permanent highlights and annotations
+  can now be toggled independently and are honoured by the renderer. The
+  dialog also gained background (white/transparent/custom), JPEG quality and
+  antialiasing, refuses an empty selection extent and asks before
+  overwriting an existing file. Its hard-coded English is now translated.
+- `SelectionSet` gained the `description` field required by ARC-02.
+
+### Tests
+
+- 136 passing (was 131).
+
 ### Fixed (batch 3 — transforms, layouts, menus)
 
 - **TR-02**: non-uniform scaling was rejected for every object, although the

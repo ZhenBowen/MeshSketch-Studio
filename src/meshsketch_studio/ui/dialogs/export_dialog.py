@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -33,6 +34,17 @@ FORMAT_FILTERS = {
     "dxf": ("DXF drawing (*.dxf)", ".dxf"),
 }
 
+# EXP-02 content switches: (key, default)
+CONTENT_SWITCHES = (
+    ("meshes", True),
+    ("nodes", True),
+    ("shapes", True),
+    ("numbering", True),
+    ("markers", True),
+    ("highlights", False),
+    ("annotations", True),
+)
+
 
 class ExportDialog(QDialog):
     def __init__(self, tr, defaults: dict | None = None, parent=None) -> None:
@@ -41,25 +53,25 @@ class ExportDialog(QDialog):
         defaults = defaults or {}
         self.setWindowTitle(tr("dialog.export"))
         self.setModal(True)
-        self.setMinimumWidth(460)
+        self.setMinimumWidth(520)
 
         root = QVBoxLayout(self)
         form = QFormLayout()
         root.addLayout(form)
 
         self.preset_combo = QComboBox(self)
-        self.preset_combo.addItem("Custom", "custom")
+        self.preset_combo.addItem(tr("export.preset_custom"), "custom")
         for name in ("journal", "report", "poster", "screen", "print"):
-            self.preset_combo.addItem(name.title(), name)
+            self.preset_combo.addItem(tr(f"export.preset.{name}"), name)
         self.preset_combo.currentIndexChanged.connect(self._apply_preset)
-        form.addRow("Preset", self.preset_combo)
+        form.addRow(tr("export.preset"), self.preset_combo)
 
         self.format_combo = QComboBox(self)
         for key in ("png", "jpg", "tiff", "svg", "pdf", "csv", "dxf"):
             self.format_combo.addItem(key.upper(), key)
         index = self.format_combo.findData(defaults.get("format", "png"))
         self.format_combo.setCurrentIndex(max(0, index))
-        form.addRow("Format", self.format_combo)
+        form.addRow(tr("export.format"), self.format_combo)
 
         path_row = QHBoxLayout()
         self.path_edit = QLineEdit(self)
@@ -69,39 +81,65 @@ class ExportDialog(QDialog):
         path_row.addWidget(browse)
         holder = QWidget(self)
         holder.setLayout(path_row)
-        form.addRow("File", holder)
+        form.addRow(tr("export.file"), holder)
 
         self.dpi_spin = QSpinBox(self)
         self.dpi_spin.setRange(36, 2400)
         self.dpi_spin.setValue(int(defaults.get("dpi", 300)))
-        form.addRow("DPI", self.dpi_spin)
+        form.addRow(tr("export.dpi"), self.dpi_spin)
 
-        self.transparent_check = QCheckBox("Transparent background (PNG)", self)
-        self.transparent_check.setChecked(bool(defaults.get("transparent", False)))
-        form.addRow("", self.transparent_check)
+        self.quality_spin = QSpinBox(self)
+        self.quality_spin.setRange(1, 100)
+        self.quality_spin.setValue(int(defaults.get("jpeg_quality", 95)))
+        form.addRow(tr("export.jpeg_quality"), self.quality_spin)
+
+        self.background_combo = QComboBox(self)
+        self.background_combo.addItem(tr("export.background_white"), "white")
+        self.background_combo.addItem(tr("export.background_transparent"), "transparent")
+        self.background_combo.addItem(tr("export.background_custom"), "custom")
+        self.background_combo.currentIndexChanged.connect(self._background_changed)
+        form.addRow(tr("export.background"), self.background_combo)
+
+        self.background_edit = QLineEdit(str(defaults.get("background", "#FFFFFF")), self)
+        form.addRow(tr("export.background_colour"), self.background_edit)
+
+        self.antialias_check = QCheckBox(tr("export.antialias"), self)
+        self.antialias_check.setChecked(bool(defaults.get("antialias", True)))
+        form.addRow("", self.antialias_check)
 
         self.bounds_combo = QComboBox(self)
-        self.bounds_combo.addItem("Drawing bounds", "drawing")
-        self.bounds_combo.addItem("Current view", "view")
-        self.bounds_combo.addItem("Selection", "selection")
-        self.bounds_combo.addItem("Custom crop", "custom")
-        form.addRow("Extent", self.bounds_combo)
+        self.bounds_combo.addItem(tr("export.bounds_drawing"), "drawing")
+        self.bounds_combo.addItem(tr("export.bounds_view"), "view")
+        self.bounds_combo.addItem(tr("export.bounds_selection"), "selection")
+        self.bounds_combo.addItem(tr("export.bounds_custom"), "custom")
+        form.addRow(tr("export.bounds"), self.bounds_combo)
 
         self.custom_spins: list[QDoubleSpinBox] = []
-        self.custom_rows: list[int] = []
-        for label, value in (("x0 (mm)", 0.0), ("y0 (mm)", 0.0), ("x1 (mm)", 100.0), ("y1 (mm)", 100.0)):
+        for label, value in (("export.x0", 0.0), ("export.y0", 0.0),
+                             ("export.x1", 100.0), ("export.y1", 100.0)):
             spin = QDoubleSpinBox(self)
             spin.setRange(-1e7, 1e7)
             spin.setDecimals(3)
             spin.setValue(value)
             self.custom_spins.append(spin)
-            form.addRow(label, spin)
+            form.addRow(tr(label), spin)
 
         self.margin_spin = QDoubleSpinBox(self)
         self.margin_spin.setRange(0.0, 1000.0)
         self.margin_spin.setDecimals(2)
         self.margin_spin.setValue(float(defaults.get("margin", 0.0)))
-        form.addRow("Margin (mm)", self.margin_spin)
+        form.addRow(tr("export.margin"), self.margin_spin)
+
+        # EXP-02: independent content switches.
+        root.addWidget(QLabel(tr("export.content"), self))
+        content = QGridLayout()
+        root.addLayout(content)
+        self.content_checks: dict[str, QCheckBox] = {}
+        for position, (key, default) in enumerate(CONTENT_SWITCHES):
+            check = QCheckBox(tr(f"export.content.{key}"), self)
+            check.setChecked(bool(defaults.get(f"include_{key}", default)))
+            self.content_checks[key] = check
+            content.addWidget(check, position // 2, position % 2)
 
         self.note = QLabel("", self)
         self.note.setWordWrap(True)
@@ -117,6 +155,7 @@ class ExportDialog(QDialog):
 
         self.format_combo.currentIndexChanged.connect(self._format_changed)
         self.bounds_combo.currentIndexChanged.connect(self._format_changed)
+        self._background_changed()
         self._format_changed()
 
     def _apply_preset(self, *_args) -> None:
@@ -126,40 +165,62 @@ class ExportDialog(QDialog):
         preset = export_preset_options(name)
         self.dpi_spin.setValue(int(preset["dpi"]))
         self.margin_spin.setValue(float(preset["margin_mm"]))
-        self.transparent_check.setChecked(bool(preset.get("transparent", False)))
+        self.background_combo.setCurrentIndex(
+            self.background_combo.findData(
+                "transparent" if preset.get("transparent") else "white"
+            )
+        )
+
+    def _background_changed(self, *_args) -> None:
+        mode = self.background_combo.currentData()
+        self.background_edit.setEnabled(mode == "custom")
 
     def _format_changed(self, *_args) -> None:
         fmt = self.format_combo.currentData()
         vector = fmt in ("svg", "pdf")
+        data_only = fmt in ("csv", "dxf")
         self.dpi_spin.setEnabled(not vector and fmt != "csv")
-        self.transparent_check.setEnabled(fmt == "png")
-        self.bounds_combo.setEnabled(fmt not in ("csv", "dxf"))
+        self.quality_spin.setEnabled(fmt == "jpg")
+        self.antialias_check.setEnabled(not data_only)
+        self.bounds_combo.setEnabled(not data_only)
+        self.margin_spin.setEnabled(not data_only)
         custom_enabled = self.bounds_combo.currentData() == "custom"
         for spin in getattr(self, "custom_spins", []):
             spin.setEnabled(custom_enabled)
-        self.margin_spin.setEnabled(fmt not in ("csv", "dxf"))
-        if fmt in ("csv", "dxf"):
-            self.note.setText("This format exports the whole drawing and ignores DPI/extent settings.")
+        if data_only:
+            self.note.setText(self.tr("export.note_data"))
         elif vector:
-            self.note.setText("Vector export keeps geometry as true vectors (mm units).")
+            self.note.setText(self.tr("export.note_vector"))
         else:
-            self.note.setText("Pixel size = millimetres / 25.4 × DPI.")
+            self.note.setText(self.tr("export.note_raster"))
 
     def _browse(self) -> None:
         fmt = self.format_combo.currentData()
         file_filter, extension = FORMAT_FILTERS[fmt]
-        path, _selected = QFileDialog.getSaveFileName(self, self.tr("dialog.export"), self.path_edit.text(), file_filter)
+        path, _selected = QFileDialog.getSaveFileName(
+            self, self.tr("dialog.export"), self.path_edit.text(), file_filter
+        )
         if path:
             if not os.path.splitext(path)[1]:
                 path += extension
             self.path_edit.setText(path)
 
     def options(self) -> dict:
-        return {
+        background_mode = self.background_combo.currentData()
+        transparent = background_mode == "transparent"
+        background = (
+            self.background_edit.text().strip() or "#FFFFFF"
+            if background_mode == "custom"
+            else "#FFFFFF"
+        )
+        values = {
             "format": self.format_combo.currentData(),
             "path": self.path_edit.text().strip(),
             "dpi": self.dpi_spin.value(),
-            "transparent": self.transparent_check.isChecked(),
+            "jpeg_quality": self.quality_spin.value(),
+            "transparent": transparent,
+            "background": background,
+            "antialias": self.antialias_check.isChecked(),
             "bounds": self.bounds_combo.currentData(),
             "margin": self.margin_spin.value(),
             "custom_bounds": (
@@ -169,16 +230,17 @@ class ExportDialog(QDialog):
                 self.custom_spins[3].value(),
             ),
         }
+        for key, check in self.content_checks.items():
+            values[f"include_{key}"] = check.isChecked()
+        return values
 
     def accept(self) -> None:  # noqa: D401 - Qt override
-        path = self.path_edit.text().strip()
-        if not path:
-            fmt = self.format_combo.currentData()
-            extension = FORMAT_FILTERS[fmt][1]
-            self.path_edit.setText(os.path.join(os.path.expanduser("~"), "meshsketch_export" + extension))
         fmt = self.format_combo.currentData()
         extension = FORMAT_FILTERS[fmt][1]
         path = self.path_edit.text().strip()
+        if not path:
+            path = os.path.join(os.path.expanduser("~"), "meshsketch_export" + extension)
         if not os.path.splitext(path)[1]:
-            self.path_edit.setText(path + extension)
+            path += extension
+        self.path_edit.setText(path)
         super().accept()

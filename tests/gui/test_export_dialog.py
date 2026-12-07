@@ -14,3 +14,30 @@ def test_export_dialog_preset_sets_resolution(qtbot) -> None:
     options = dialog.options()
     for key in ("format", "path", "dpi", "bounds", "margin"):
         assert key in options
+
+
+def test_export_dialog_exposes_content_switches(qtbot) -> None:
+    """EXP-02: content toggles are independent and reach the options."""
+    dialog = ExportDialog(Translator("en"))
+    qtbot.addWidget(dialog)
+    assert set(dialog.content_checks) == {
+        "meshes", "nodes", "shapes", "numbering", "markers", "highlights", "annotations",
+    }
+    dialog.content_checks["highlights"].setChecked(True)
+    dialog.content_checks["nodes"].setChecked(False)
+    options = dialog.options()
+    assert options["include_highlights"] is True
+    assert options["include_nodes"] is False
+    assert options["include_meshes"] is True
+
+
+def test_export_dialog_has_background_quality_and_antialias(qtbot) -> None:
+    dialog = ExportDialog(Translator("en"))
+    qtbot.addWidget(dialog)
+    dialog.background_combo.setCurrentIndex(dialog.background_combo.findData("transparent"))
+    dialog.quality_spin.setValue(70)
+    dialog.antialias_check.setChecked(False)
+    options = dialog.options()
+    assert options["transparent"] is True
+    assert options["jpeg_quality"] == 70
+    assert options["antialias"] is False

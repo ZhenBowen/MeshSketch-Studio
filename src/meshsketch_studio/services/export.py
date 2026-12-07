@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import math
 import re
 from dataclasses import dataclass, field
@@ -41,6 +42,14 @@ class ExportOptions:
     include_annotations: bool = True
     include_highlights: bool = False
     scale: float = 1.0
+    # EXP-02 content switches; they only affect what is drawn.
+    include_meshes: bool = True
+    include_nodes: bool = True
+    include_shapes: bool = True
+    include_numbering: bool = True
+    include_markers: bool = True
+    antialias: bool = True
+    jpeg_quality: int = 95
 
 
 @dataclass
@@ -122,7 +131,8 @@ def _image_for_paint(rect: QRectF, options: ExportOptions, paint: Callable[[QPai
     return image, width_px, height_px, width_mm, height_mm
 
 
-def _save_raster(image: QImage, path: Path, fmt: str, dpi: int) -> list[str]:
+def _save_raster(image: QImage, path: Path, fmt: str, dpi: int,
+                 jpeg_quality: int = 95) -> list[str]:
     warnings: list[str] = []
     if fmt == "png":
         ok = image.save(str(path), "PNG")
@@ -156,7 +166,8 @@ def _save_raster(image: QImage, path: Path, fmt: str, dpi: int) -> list[str]:
             pil_image = Image.open(buffer)
             if fmt == "jpg":
                 pil_image = pil_image.convert("RGB")
-                pil_image.save(path, "JPEG", quality=95, dpi=(dpi, dpi), optimize=True)
+                pil_image.save(path, "JPEG", quality=max(1, min(100, int(jpeg_quality))),
+                               dpi=(dpi, dpi), optimize=True)
             else:
                 pil_image.save(path, "TIFF", dpi=(dpi, dpi), compression="tiff_lzw")
             ok = True
@@ -231,60 +242,154 @@ def _export_pdf(rect: QRectF, options: ExportOptions, paint: Callable[[QPainter]
     )
 
 
+def _csv_writer(path: Path):
+    handle = path.open("w", encoding="utf-8-sig", newline="")
+    return handle, csv.writer(handle)
+
+
+def _num(value: float) -> str:
+    """Full round-trip precision so display rounding never loses data."""
+    return repr(float(value))
+
+
 def export_csv(layout: Layout, path: Path, include_annotations: bool = True) -> ExportResult:
+    """Write the CSV export as separate tables (EXP-01).
+
+    ``path`` names the target file; a folder with the same stem is created next
+    to it holding ``nodes.csv``, ``edges.csv``, ``cells.csv``, ``shapes.csv``,
+    ``selection_sets.csv`` and ``highlights.csv``.  Every table carries
+    ``mesh_id`` so ids from different meshes cannot collide, and cells list
+    their four node connections in counter-clockwise order (MESH-01).
+    """
     path = Path(path)
-    with path.open("w", encoding="utf-8-sig", newline="") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["MeshSketch Studio export"])
-        writer.writerow(["Layout", layout.name])
-        writer.writerow([])
-        for mesh in layout.meshes:
-            if not mesh.visible or not layout.object_layer(mesh).export_enabled:
-                continue
-            writer.writerow(["Mesh", mesh.name, "nx", mesh.nx, "ny", mesh.ny, "dx", mesh.dx, "dy", mesh.dy])
-            writer.writerow(["node", "i", "j", "x_mm", "y_mm"])
+    folder = path.parent / path.stem
+    folder.mkdir(parents=True, exist_ok=True)
+    warnings: list[str] = []
+
+    meshes = [m for m in layout.meshes
+              if m.visible and layout.object_layer(m).export_enabled]
+    if not meshes:
+        warnings.append("No visible mesh with export enabled; mesh tables are empty.")
+
+    handle, writer = _csv_writer(folder / "nodes.csv")
+    try:
+        writer.writerow(["mesh_id", "mesh_name", "node_id", "i", "j", "x", "y", "unit"])
+        for mesh in meshes:
             for j in range(mesh.ny + 1):
                 for i in range(mesh.nx + 1):
                     point = mesh.node_world(i, j)
-                    writer.writerow([mesh.node_label(i, j), i, j, f"{point.x:.6f}", f"{point.y:.6f}"])
-            writer.writerow([])
-            writer.writerow(["cell", "i", "j", "centre_x_mm", "centre_y_mm", "dx", "dy", "area_mm2"])
+                    writer.writerow([mesh.id, mesh.name, mesh.node_label(i, j), i, j,
+                                     _num(point.x), _num(point.y), "mm"])
+    finally:
+        handle.close()
+
+    handle, writer = _csv_writer(folder / "edges.csv")
+    try:
+        writer.writerow(["mesh_id", "edge_id", "kind", "i", "j",
+                         "start", "end", "x0", "y0", "x1", "y1", "length", "unit"])
+        for mesh in meshes:
+            for j in range(mesh.ny + 1):
+                for i in range(mesh.nx):
+                    a, b = mesh.hedge_world(i, j)
+                    writer.writerow([
+                        mesh.id, mesh.hedge_label(i, j), "H", i, j,
+                        mesh.node_label(i, j), mesh.node_label(i + 1, j),
+                        _num(a.x), _num(a.y), _num(b.x), _num(b.y), _num(mesh.dx), "mm",
+                    ])
+            for j in range(mesh.ny):
+                for i in range(mesh.nx + 1):
+                    a, b = mesh.vedge_world(i, j)
+                    writer.writerow([
+                        mesh.id, mesh.vedge_label(i, j), "V", i, j,
+                        mesh.node_label(i, j), mesh.node_label(i, j + 1),
+                        _num(a.x), _num(a.y), _num(b.x), _num(b.y), _num(mesh.dy), "mm",
+                    ])
+    finally:
+        handle.close()
+
+    handle, writer = _csv_writer(folder / "cells.csv")
+    try:
+        writer.writerow(["mesh_id", "cell_id", "i", "j",
+                         "node_0", "node_1", "node_2", "node_3",
+                         "centre_x", "centre_y", "area", "unit"])
+        for mesh in meshes:
             for j in range(mesh.ny):
                 for i in range(mesh.nx):
                     centre = mesh.cell_center_world(i, j)
                     writer.writerow([
-                        mesh.cell_label(i, j), i, j, f"{centre.x:.6f}", f"{centre.y:.6f}",
-                        f"{mesh.dx:.6f}", f"{mesh.dy:.6f}", f"{mesh.dx * mesh.dy:.6f}",
+                        mesh.id, mesh.cell_label(i, j), i, j,
+                        mesh.node_label(i, j),          # lower left
+                        mesh.node_label(i + 1, j),      # lower right
+                        mesh.node_label(i + 1, j + 1),  # upper right
+                        mesh.node_label(i, j + 1),      # upper left
+                        _num(centre.x), _num(centre.y), _num(mesh.dx * mesh.dy), "mm",
                     ])
-            writer.writerow([])
-            writer.writerow(["hedge", "i", "j", "x0", "y0", "x1", "y1", "length"])
-            for j in range(mesh.ny + 1):
-                for i in range(mesh.nx):
-                    a, b = mesh.hedge_world(i, j)
-                    writer.writerow([mesh.hedge_label(i, j), i, j, f"{a.x:.6f}", f"{a.y:.6f}", f"{b.x:.6f}", f"{b.y:.6f}", f"{mesh.dx:.6f}"])
-            writer.writerow([])
-            writer.writerow(["vedge", "i", "j", "x0", "y0", "x1", "y1", "length"])
-            for j in range(mesh.ny):
-                for i in range(mesh.nx + 1):
-                    a, b = mesh.vedge_world(i, j)
-                    writer.writerow([mesh.vedge_label(i, j), i, j, f"{a.x:.6f}", f"{a.y:.6f}", f"{b.x:.6f}", f"{b.y:.6f}", f"{mesh.dy:.6f}"])
-            writer.writerow([])
-        writer.writerow(["shape", "type", "name", "x", "y", "rotation", "area_mm2", "perimeter_mm", "layer"])
+    finally:
+        handle.close()
+
+    handle, writer = _csv_writer(folder / "shapes.csv")
+    try:
+        writer.writerow(["shape_id", "type", "name", "params", "x", "y",
+                         "rotation_deg", "area", "perimeter", "layer", "unit"])
         for shape in layout.shapes:
             if not shape.visible or not layout.object_layer(shape).export_enabled:
                 continue
             writer.writerow([
-                shape.id, shape.type, shape.name, f"{shape.pos.x:.6f}", f"{shape.pos.y:.6f}",
-                f"{shape.rotation:.6f}", f"{shape.area_mm2():.6f}", f"{shape.perimeter_mm():.6f}",
-                layout.object_layer(shape).name,
+                shape.id, shape.type, shape.name,
+                json.dumps(shape.params, ensure_ascii=False, sort_keys=True),
+                _num(shape.pos.x), _num(shape.pos.y), _num(shape.rotation),
+                _num(shape.area_mm2()), _num(shape.perimeter_mm()),
+                layout.object_layer(shape).name, "mm",
             ])
-        if include_annotations:
-            writer.writerow([])
-            writer.writerow(["annotation", "kind", "text", "x", "y"])
-            for ann in layout.annotations:
-                if ann.visible:
-                    writer.writerow([ann.id, ann.kind, ann.text, f"{ann.pos.x:.6f}", f"{ann.pos.y:.6f}"])
-    return ExportResult(path)
+    finally:
+        handle.close()
+
+    handle, writer = _csv_writer(folder / "selection_sets.csv")
+    try:
+        writer.writerow(["set_id", "name", "description", "ref_count", "refs"])
+        for selection_set in layout.selection_sets:
+            writer.writerow([
+                selection_set.id, selection_set.name, selection_set.description,
+                len(selection_set.refs),
+                " ".join(_ref_token(ref) for ref in selection_set.refs),
+            ])
+    finally:
+        handle.close()
+
+    handle, writer = _csv_writer(folder / "highlights.csv")
+    try:
+        writer.writerow(["group_id", "name", "visible", "ref_count", "refs"])
+        for group in layout.highlights:
+            writer.writerow([
+                group.id, group.name, group.visible, len(group.refs),
+                " ".join(_ref_token(ref) for ref in group.refs),
+            ])
+    finally:
+        handle.close()
+
+    if include_annotations:
+        handle, writer = _csv_writer(folder / "annotations.csv")
+        try:
+            writer.writerow(["annotation_id", "kind", "text", "x", "y", "unit"])
+            for annotation in layout.annotations:
+                if annotation.visible:
+                    writer.writerow([annotation.id, annotation.kind, annotation.text,
+                                     _num(annotation.pos.x), _num(annotation.pos.y), "mm"])
+        finally:
+            handle.close()
+
+    return ExportResult(folder, warnings=warnings)
+
+
+def _ref_token(ref) -> str:
+    """Stable textual form of an element reference for the CSV lists."""
+    if ref.kind == "shape":
+        return f"shape:{ref.shape_id}"
+    if ref.kind == "annotation":
+        return f"annotation:{ref.annotation_id}"
+    if ref.kind == "mesh":
+        return f"mesh:{ref.mesh_id}"
+    return f"{ref.kind}:{ref.mesh_id}:{ref.i},{ref.j}"
 
 
 def export_document(
@@ -320,7 +425,7 @@ def export_document(
     if options.transparent and fmt != "png":
         options.transparent = False
     image, width_px, height_px, width_mm, height_mm = _image_for_paint(rect, options, paint)
-    warnings = _save_raster(image, path, fmt, options.dpi)
+    warnings = _save_raster(image, path, fmt, options.dpi, options.jpeg_quality)
     return ExportResult(path, width_mm, height_mm, width_px, height_px, warnings)
 
 

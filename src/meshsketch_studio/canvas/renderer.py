@@ -86,14 +86,26 @@ class DocumentRenderer:
         include_highlights: bool = False,
         include_selection: bool = True,
         draw_handles: bool = True,
+        include_meshes: bool = True,
+        include_nodes: bool = True,
+        include_shapes: bool = True,
+        include_numbering: bool = True,
+        include_markers: bool = True,
     ) -> None:
+        """Paint the document.
+
+        The ``include_*`` switches are the EXP-02 content toggles; they only
+        affect what is drawn and never change the model.
+        """
         self.state.scale = max(scale, 1e-6)
         self.state.export_mode = export_mode
         painter.save()
         if export_mode:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        self._draw_meshes(painter, world_rect)
-        self._draw_shapes(painter, world_rect)
+        if include_meshes:
+            self._draw_meshes(painter, world_rect, include_nodes, include_numbering)
+        if include_shapes:
+            self._draw_shapes(painter, world_rect, include_markers)
         if include_highlights:
             self._draw_highlights(painter, world_rect)
         if include_annotations:
@@ -118,13 +130,15 @@ class DocumentRenderer:
             return False
         return True
 
-    def _draw_meshes(self, painter: QPainter, world_rect: QRectF) -> None:
+    def _draw_meshes(self, painter: QPainter, world_rect: QRectF,
+                     include_nodes: bool = True, include_numbering: bool = True) -> None:
         for mesh in self.layout.meshes:
             if not self._mesh_visible(mesh, self.state.export_mode):
                 continue
-            self._draw_mesh(painter, mesh, world_rect)
+            self._draw_mesh(painter, mesh, world_rect, include_nodes, include_numbering)
 
-    def _draw_mesh(self, painter: QPainter, mesh: Mesh, world_rect: QRectF) -> None:
+    def _draw_mesh(self, painter: QPainter, mesh: Mesh, world_rect: QRectF,
+                   include_nodes: bool = True, include_numbering: bool = True) -> None:
         state = self.state
         scale = state.scale
         opacity = self._layer_opacity(mesh.layer_id)
@@ -200,7 +214,7 @@ class DocumentRenderer:
         painter.drawRect(QRectF(0, 0, mesh.width, mesh.height))
 
         # Node markers.
-        if mesh.style.node_visible and cell_px >= 2.0:
+        if include_nodes and mesh.style.node_visible and cell_px >= 2.0:
             node_r = max(mesh.style.node_size / 2, 1.4 / scale)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(qcolor(mesh.style.node_color))
@@ -246,7 +260,7 @@ class DocumentRenderer:
                         painter.drawLine(QPointF(x1, y0), QPointF(x0, y1))
 
         # Numbering (only when legible).
-        if any((mesh.style.show_node_numbers, mesh.style.show_cell_numbers, mesh.style.show_edge_numbers)):
+        if include_numbering and any((mesh.style.show_node_numbers, mesh.style.show_cell_numbers, mesh.style.show_edge_numbers)):
             self._draw_mesh_numbers(painter, mesh, (lx0, ly0, lx1, ly1), cell_px)
         painter.restore()
 
@@ -371,7 +385,8 @@ class DocumentRenderer:
                     path.closeSubpath()
         return path
 
-    def _draw_shapes(self, painter: QPainter, world_rect: QRectF) -> None:
+    def _draw_shapes(self, painter: QPainter, world_rect: QRectF,
+                     include_markers: bool = True) -> None:
         for shape in self.layout.shapes:
             if not self._shape_visible(shape, self.state.export_mode):
                 continue
@@ -383,9 +398,9 @@ class DocumentRenderer:
                 or box[1] > world_rect.bottom() + 2
             ):
                 continue
-            self._draw_shape(painter, shape)
+            self._draw_shape(painter, shape, include_markers)
 
-    def _draw_shape(self, painter: QPainter, shape: Shape) -> None:
+    def _draw_shape(self, painter: QPainter, shape: Shape, include_markers: bool = True) -> None:
         style = shape.style
         scale = self.state.scale
         layer_opacity = self._layer_opacity(shape.layer_id)
@@ -412,7 +427,8 @@ class DocumentRenderer:
             painter.drawEllipse(QPointF(0, 0), max(0.8, 2.0 / scale), max(0.8, 2.0 / scale))
         elif shape.type == ShapeType.ARC.value:
             painter.setBrush(Qt.BrushStyle.NoBrush)
-        self._draw_shape_markers(painter, shape)
+        if include_markers:
+            self._draw_shape_markers(painter, shape)
         painter.restore()
 
     def _draw_shape_markers(self, painter: QPainter, shape: Shape) -> None:

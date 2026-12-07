@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRectF, Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QKeySequence, QPainter
 from PySide6.QtWidgets import (
     QApplication,
     QColorDialog,
@@ -1430,13 +1430,37 @@ class MainWindow(QMainWindow):
         if dialog.exec() != ExportDialog.DialogCode.Accepted:
             return
         values = dialog.options()
+        if values["bounds"] == "selection" and not self.view.selection:
+            QMessageBox.information(self, self.tr("action.export"),
+                                    self.tr("export.empty_selection"))
+            return
+        path = Path(values["path"])
+        if path.exists():
+            answer = QMessageBox.question(
+                self, self.tr("action.export"),
+                self.tr("export.overwrite", name=path.name),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
         options = ExportOptions(
             fmt=values["format"],
             path=values["path"],
             dpi=values["dpi"],
             transparent=values["transparent"],
+            background=values["background"],
             bounds_mode=values["bounds"],
             margin_mm=values["margin"],
+            include_meshes=values["include_meshes"],
+            include_nodes=values["include_nodes"],
+            include_shapes=values["include_shapes"],
+            include_numbering=values["include_numbering"],
+            include_markers=values["include_markers"],
+            include_annotations=values["include_annotations"],
+            include_highlights=values["include_highlights"],
+            antialias=values["antialias"],
+            jpeg_quality=values["jpeg_quality"],
         )
         self.settings.set("export.dpi", values["dpi"])
         self.settings.set("export.transparent", values["transparent"])
@@ -1456,11 +1480,17 @@ class MainWindow(QMainWindow):
             scale = max(options.dpi / 25.4, 1.0) if options.fmt in {"png", "jpg", "tiff"} else 96 / 25.4
 
             def paint(painter) -> None:
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing, options.antialias)
                 self.view.renderer.draw(
                     painter, rect, scale=scale, export_mode=True,
                     include_annotations=options.include_annotations,
                     include_highlights=options.include_highlights,
                     include_selection=False, draw_handles=False,
+                    include_meshes=options.include_meshes,
+                    include_nodes=options.include_nodes,
+                    include_shapes=options.include_shapes,
+                    include_numbering=options.include_numbering,
+                    include_markers=options.include_markers,
                 )
 
             result = export_document(self.view.document, options, paint, viewport_tuple)

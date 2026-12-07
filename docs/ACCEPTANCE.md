@@ -43,8 +43,8 @@ covered; **PENDING** not implemented yet.
 | A32 HIST-01 | PASS | Push/undo/redo/mark-saved tests; camera and selection are outside history. |
 | A33 EXP-01/02 | PASS | 101.6 mm @300 DPI → 1200 px, transparent PNG alpha test. |
 | A34 EXP-01/02 | PASS | Vector PDF/SVG (PDF header test, SVG mm size); export excludes selection/handles. |
-| A35 EXP-02 | PASS | Drawing/view/selection extents, margin and custom crop (x0,y0,x1,y1) in the dialog; `test_custom_export_bounds`. |
-| A36 EXP-01 | PASS | JPG/TIFF/CSV/DXF round-trip tests, CSV topology, DXF EOF; unsupported DXF entities are skipped with a warning list. |
+| A35 EXP-02 | PARTIAL | Drawing/view/selection extents, margin and custom crop (x0,y0,x1,y1) in the dialog; independent content switches for grid lines, nodes, geometry, numbering, markers, permanent highlights and annotations; background (white/transparent/custom), JPEG quality and antialiasing; the export refuses an empty selection extent and asks before overwriting (`test_export_dialog_exposes_content_switches`, `test_export_dialog_has_background_quality_and_antialias`, `test_content_switches_change_what_is_painted`). Missing sub-clauses: a crop preview in the dialog, a scale lock, and an explicit vector-text mode. |
+| A36 EXP-01 | PARTIAL | JPG/TIFF/DXF round-trip tests and DXF EOF are covered. CSV is now written as separate tables with `mesh_id` and `unit`, cells list their four node connections counter-clockwise, and selection-set / highlight lists are included (`test_csv_tables`, `test_csv_rotated_mesh_uses_world_coordinates`, `test_csv_ids_do_not_collide_between_meshes`). Previously a single file was written with no `mesh_id`, no unit column and no cell connectivity. |
 | A37 MESH-06 | PASS | Local refinement test (2×2/3×3, non-conformal marking, reset) plus properties buttons. |
 | A38 NFR-02 | PASS | 1 000 000-cell mesh creation < 1 s; 300×300 render test < 3 s; no per-element `QGraphicsItem`. |
 | A39 SAFE | PASS | JSON settings only, no registry, no environment mutation, no network calls in the application. |

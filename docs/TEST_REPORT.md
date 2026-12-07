@@ -7,7 +7,7 @@ Platform: Windows, offscreen Qt platform for automated GUI tests
 ## Result
 
 ```
-131 passed
+136 passed
 ```
 
 Command:
@@ -25,10 +25,10 @@ Command:
 | Geometry entities | 8 | A08 anchor change, A15 rotation, circle hit, polygon area/centroid, round-trip, clone IDs |
 | Document / IO / undo | 13 | A11 opaque shape vs grid node, selectable/visible flags, undo/redo, capacity, save-load round-trip, invalid JSON, autosave pruning, annotations/sets, save after undo, out-of-range refs dropped, valid refs kept, topology-impact prediction |
 | Groups | 4 | group/untangle, selection expansion, dangling membership cleanup, project round-trip |
-| Export | 10 | A33 PNG size/DPI, transparency, SVG mm size, PDF header, JPG/TIFF, CSV tables, DXF entities |
+| Export | 14 | A33 PNG size/DPI, transparency, SVG mm size, PDF header, JPG/TIFF, DXF entities, CSV split tables with connectivity, rotated-mesh world coordinates, mesh id separation, content switches |
 | GUI main window | 29 | dock areas and UI-01 order, add/delete/undo, Y-up transform, language switch, align/scale, array, group/ungroup, highlights, presets, autosave restore, movable toolbar, save after undo, mesh regeneration path, two-layer selection target, per-layout history and camera, UI-05 menu bar, recent projects |
 | GUI canvas | 10 | create rect, move + undo, rubber band, grid hover through shape, resize handle, all annotation kinds, Ctrl multi-select, Ctrl box extend, triangle tool |
-| GUI dialogs | 9 | settings categories/search/defaults/import, command-palette favourites, export presets, quick-start and example library |
+| GUI dialogs | 11 | settings categories/search/defaults/import, command-palette favourites, export presets, quick-start and example library |
 | View mapping / performance | 2 | Y-up world round-trip, 300×300 render under 3 s |
 | Transform / expressions | 17 | align/distribute/mirror/scale, rectangular/polar arrays, AST expression evaluator |
 | Annotation attachment | 4 | attach/detach, follow on move, offset editing, missing target release, project round-trip |
