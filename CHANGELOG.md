@@ -1,5 +1,32 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Mesh regeneration no longer re-points stored references at a different
+  element. `Layout.normalize_ref()` used to clamp an out-of-range index to the
+  nearest valid one, so a highlight on cell (25,12) of a 30×20 grid silently
+  became cell (19,11) after the grid shrank — exactly what MESH-04 forbids.
+  Out-of-range references are now dropped.
+- The properties panel warns with the number of affected highlight and
+  selection-set references before a grid-count change is applied
+  (`Layout.predict_topology_impact()`), and reports how many were removed.
+- `CanvasView` registered its undo listener by assigning `undo_stack.on_change`,
+  which `UndoStack` never reads; the callback never fired. It now uses
+  `add_listener()`. The refresh helpers made reachable by this are guarded
+  against a missing document during start-up.
+- Eight user-visible strings were missing from the translation tables and
+  rendered as raw keys (for example the unsaved-changes dialog title showed
+  `message.unsaved`).
+
+### Tests
+
+- 112 passing (was 107). Added save-after-undo round trip, reference-drop and
+  reference-keep policies, topology-impact prediction and the properties-panel
+  regeneration path. `test_mesh_regeneration_clamps_stored_refs` was replaced
+  because it asserted the clamping behaviour that MESH-04 forbids.
+
 ## [1.0.1] - 2026-12-05
 
 Final acceptance pass. Closes the remaining PARTIAL rows honestly.

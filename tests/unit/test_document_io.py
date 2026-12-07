@@ -127,7 +127,8 @@ def test_project_roundtrip_keeps_ids_layers_annotations_and_sets(tmp_path) -> No
     assert original["layers"][0]["id"] == restored["layers"][0]["id"]
 
 
-def test_mesh_regeneration_clamps_stored_refs():
+def test_mesh_regeneration_drops_out_of_range_refs():
+    """MESH-04: an old index must never silently re-point at a different cell."""
     from meshsketch_studio.core.document import HighlightGroup, Ref, SelectionSet
     from meshsketch_studio.core.mesh import Mesh
 
@@ -141,11 +142,45 @@ def test_mesh_regeneration_clamps_stored_refs():
     layout.selection_sets.append(selection)
 
     mesh.set_counts(5, 5)
-    assert layout.prune_invalid_refs() >= 2
-    expected = Ref.cell(mesh.id, 4, 4)
-    assert group.refs == [expected]
-    assert selection.refs == [expected]
-    assert layout.ref_exists(expected)
+    assert layout.prune_invalid_refs() == 2
+    assert group.refs == []
+    assert selection.refs == []
+    assert layout.normalize_ref(stale) is None
+
+
+def test_mesh_regeneration_keeps_refs_that_are_still_valid():
+    from meshsketch_studio.core.document import HighlightGroup, Ref
+    from meshsketch_studio.core.mesh import Mesh
+
+    layout = Document()
+    mesh = Mesh(nx=10, ny=10, dx=10, dy=10)
+    layout.add_mesh(mesh)
+    kept = Ref.cell(mesh.id, 2, 3)
+    group = HighlightGroup(id="hg", name="g", refs=[kept])
+    layout.highlights.append(group)
+
+    mesh.set_counts(5, 5)
+    assert layout.prune_invalid_refs() == 0
+    assert group.refs == [kept]
+
+
+def test_topology_impact_counts_refs_that_would_be_lost():
+    from meshsketch_studio.core.document import HighlightGroup, Ref, SelectionSet
+    from meshsketch_studio.core.mesh import Mesh
+
+    layout = Document()
+    mesh = Mesh(nx=10, ny=10, dx=10, dy=10)
+    layout.add_mesh(mesh)
+    layout.highlights.append(
+        HighlightGroup(id="hg", name="g", refs=[Ref.cell(mesh.id, 9, 9), Ref.cell(mesh.id, 1, 1)])
+    )
+    layout.selection_sets.append(
+        SelectionSet(id="ss", name="s", refs=[Ref.cell(mesh.id, 8, 8)])
+    )
+
+    mesh.set_counts(5, 5)
+    impact = layout.topology_impact(mesh.id)
+    assert impact == {"highlights": 1, "selection_sets": 1}
 
 
 def test_migration_keeps_original_file_as_backup(tmp_path, monkeypatch) -> None:

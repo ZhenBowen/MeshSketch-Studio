@@ -35,7 +35,7 @@ class CanvasView(QGraphicsView):
         self.tr = tr or (lambda text: text)
         self.document: Document | None = None
         self.undo_stack = UndoStack(capacity=int(self.settings.get("undo_capacity", 100)))
-        self.undo_stack.on_change = self._on_undo_changed
+        self.undo_stack.add_listener(self._on_undo_changed)
         self.renderer = DocumentRenderer(Document())
         self.scene = QGraphicsScene(self)
         self.setScene(self.scene)
@@ -104,6 +104,8 @@ class CanvasView(QGraphicsView):
         self.documentReplaced.emit()
 
     def _on_undo_changed(self) -> None:
+        if self.document is None:
+            return
         self.documentChanged.emit("")
         if not self._applying_undo:
             self.viewport().update()

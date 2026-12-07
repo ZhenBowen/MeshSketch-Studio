@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -99,6 +100,32 @@ class PropertiesPanel(QDockWidget):
         self.view.commit_edit(label)
         self.view.viewport().update()
 
+    def _regenerate(self, mesh: Mesh, nx: int, ny: int) -> None:
+        """Change the grid counts, warning first when references would be lost."""
+        document = self.view.document
+        if document is None or (nx, ny) == (mesh.nx, mesh.ny):
+            return
+        lost = document.predict_topology_impact(mesh.id, nx, ny)
+        total = lost["highlights"] + lost["selection_sets"]
+        if total:
+            answer = QMessageBox.question(
+                self,
+                self.tr("dialog.regenerate_title"),
+                self.tr(
+                    "dialog.regenerate_text",
+                    highlights=lost["highlights"],
+                    sets=lost["selection_sets"],
+                ),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                self.refresh(document, set(self.view.selection))
+                return
+        self._apply("Mesh regenerate", lambda: mesh.set_counts(nx, ny))
+        if total:
+            self.view.statusMessage.emit(self.tr("dialog.regenerate_done", count=total))
+
     def _line(self, parent: QWidget, form: QFormLayout, label: str, value: str, apply) -> QLineEdit:
         edit = QLineEdit(str(value), parent)
         edit.editingFinished.connect(lambda: apply(edit.text()))
@@ -149,8 +176,8 @@ class PropertiesPanel(QDockWidget):
         outer.addLayout(form)
 
         self._line(parent, form, self.tr("property.name"), mesh.name, lambda text: self._apply("Rename", lambda: setattr(mesh, "name", text or mesh.name)))
-        self._ispin(parent, form, self.tr("property.nx"), mesh.nx, 1, 1000, lambda value: self._apply("Mesh nx", lambda: mesh.set_counts(value, mesh.ny)))
-        self._ispin(parent, form, self.tr("property.ny"), mesh.ny, 1, 1000, lambda value: self._apply("Mesh ny", lambda: mesh.set_counts(mesh.nx, value)))
+        self._ispin(parent, form, self.tr("property.nx"), mesh.nx, 1, 1000, lambda value: self._regenerate(mesh, value, mesh.ny))
+        self._ispin(parent, form, self.tr("property.ny"), mesh.ny, 1, 1000, lambda value: self._regenerate(mesh, mesh.nx, value))
 
         mode = QComboBox(parent)
         mode.addItem(self.tr("property.mode_square"), "square")

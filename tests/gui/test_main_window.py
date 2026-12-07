@@ -58,6 +58,32 @@ def test_canvas_is_y_up(window) -> None:
     assert transform.m22() < 0
 
 
+def test_save_after_undo_persists_the_undone_state(window, tmp_path) -> None:
+    """Undo replaces the canvas document object; saving must store what is shown."""
+    from meshsketch_studio.services import persistence
+
+    window._add_mesh(Mesh(nx=4, ny=3, dx=10.0, dy=10.0))
+    mesh_id = window.view.document.meshes[0].id
+    original = window.view.document.mesh(mesh_id).origin
+    window.view.clear_selection()
+
+    window.view.begin_edit()
+    window.view.document.mesh(mesh_id).origin = Vec2(50.0, 50.0)
+    window.view.commit_edit("Move")
+    assert window.view.document.mesh(mesh_id).origin.x == 50.0
+
+    window._undo()
+    assert window.view.document.mesh(mesh_id).origin.x == original.x
+
+    path = tmp_path / "after_undo.msketch"
+    window.current_path = path
+    window._save()
+
+    reloaded = persistence.load_project(path).project.active_layout
+    assert reloaded.mesh(mesh_id) is not None
+    assert reloaded.mesh(mesh_id).origin.x == original.x
+
+
 def test_language_switch(window) -> None:
     window.settings.set("general.language", "en")
     window.translator.set_language("en")
@@ -316,3 +342,23 @@ def test_floating_dock_is_brought_back_on_screen(qtbot, tmp_path) -> None:
     dock.setFloating(False)
     window.view.mark_saved()
     window.close()
+
+
+def test_regenerate_without_lost_refs_applies_without_prompt(window) -> None:
+    window._add_mesh(Mesh(nx=10, ny=10, dx=10.0, dy=10.0))
+    mesh = window.view.document.meshes[0]
+    window.properties_panel._regenerate(mesh, 6, 6)
+    assert (mesh.nx, mesh.ny) == (6, 6)
+
+
+def test_regenerate_predicts_losses_before_applying(window) -> None:
+    from meshsketch_studio.core.document import HighlightGroup
+
+    window._add_mesh(Mesh(nx=10, ny=10, dx=10.0, dy=10.0))
+    layout = window.view.document
+    mesh = layout.meshes[0]
+    layout.highlights.append(
+        HighlightGroup(id="hg", name="g", refs=[Ref.cell(mesh.id, 9, 9)])
+    )
+    assert layout.predict_topology_impact(mesh.id, 5, 5) == {"highlights": 1, "selection_sets": 0}
+    assert layout.predict_topology_impact(mesh.id, 10, 10) == {"highlights": 0, "selection_sets": 0}

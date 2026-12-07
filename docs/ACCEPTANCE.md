@@ -19,7 +19,7 @@ covered; **PENDING** not implemented yet.
 | A09 MESH-01/02 | PASS | `test_mesh_a09` — 300 cells/336 nodes/635 edges and 30×10 recomputation. |
 | A10 MESH-02 | PASS | `test_mesh_a10_rect_mode` — 300×60 mm, 50 cells, ratio 2.5. |
 | A11 MESH-03 | PASS | `solve_grid` exact 30×20 and conflict flag for 300×200 h=17. |
-| A12 MESH-04 | PASS | Regeneration clamps stored refs to the new topology (`test_mesh_regeneration_clamps_stored_refs`); highlights/selection sets are normalized on every edit. |
+| A12 MESH-04 | PARTIAL | Regeneration no longer re-points old refs: out-of-range indices are dropped, never clamped (`test_mesh_regeneration_drops_out_of_range_refs`, `test_mesh_regeneration_keeps_refs_that_are_still_valid`). `Layout.predict_topology_impact()` reports the loss count and the properties panel asks for confirmation before applying. Missing sub-clause: remapping by spatial position with a preview. |
 | A13 GEO-01 | PASS | All shape tools registered, Esc cancels; automated creation test covers rect, manual checks cover the rest. |
 | A14 GEO-02 | PASS | Nine anchors, keep-world-position switch, A14 position assertions. |
 | A15 TR-01 | PASS | `test_rotation_about_bottom_left_anchor_a15` reproduces (100,100)→(100,140)/(80,100). |

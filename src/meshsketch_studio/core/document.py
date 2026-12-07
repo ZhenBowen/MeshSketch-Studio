@@ -695,6 +695,19 @@ class Layout:
         """Bounds used for zoom-to-fit / export (delegates to bounding_box)."""
         return self.bounding_box(include_annotations=include_annotations)
 
+    @staticmethod
+    def index_valid(kind: str, i: int, j: int, nx: int, ny: int) -> bool:
+        """True when a mesh element index exists in an ``nx`` × ``ny`` grid."""
+        if kind == "node":
+            return 0 <= i <= nx and 0 <= j <= ny
+        if kind == "hedge":
+            return 0 <= i < nx and 0 <= j <= ny
+        if kind == "vedge":
+            return 0 <= i <= nx and 0 <= j < ny
+        if kind == "cell":
+            return 0 <= i < nx and 0 <= j < ny
+        return False
+
     def ref_exists(self, ref: Ref) -> bool:
         if ref.kind == "shape":
             return self.shape(ref.shape_id) is not None
@@ -705,47 +718,67 @@ class Layout:
             return False
         if ref.kind == "mesh":
             return True
-        if ref.kind in ("node",):
-            return 0 <= ref.i <= mesh.nx and 0 <= ref.j <= mesh.ny
-        if ref.kind == "hedge":
-            return 0 <= ref.i < mesh.nx and 0 <= ref.j <= mesh.ny
-        if ref.kind == "vedge":
-            return 0 <= ref.i <= mesh.nx and 0 <= ref.j < mesh.ny
-        if ref.kind == "cell":
-            return 0 <= ref.i < mesh.nx and 0 <= ref.j < mesh.ny
-        return False
+        return self.index_valid(ref.kind, ref.i, ref.j, mesh.nx, mesh.ny)
 
     def normalize_ref(self, ref: Ref) -> Ref | None:
-        """Clamp a mesh element reference to the current topology.
+        """Return the reference if it still points at an existing element.
 
-        Shapes/annotations that vanished become ``None``; mesh indices outside
-        the current grid are clamped to the nearest valid element.  This is the
-        safe-remap policy used after mesh regeneration.
+        Shapes/annotations that vanished become ``None``.  Mesh indices outside
+        the current topology also become ``None``: clamping them to the nearest
+        valid index would silently re-point a highlight at a different element
+        (requirement MESH-04 forbids exactly that).
         """
         if ref.kind in ("shape", "annotation", "mesh"):
             return ref if self.ref_exists(ref) else None
         mesh = self.mesh(ref.mesh_id)
         if mesh is None:
             return None
-        limits = {
-            "node": (mesh.nx, mesh.ny),
-            "hedge": (mesh.nx - 1, mesh.ny),
-            "vedge": (mesh.nx, mesh.ny - 1),
-            "cell": (mesh.nx - 1, mesh.ny - 1),
-        }
-        if ref.kind not in limits:
-            return None
-        max_i, max_j = limits[ref.kind]
-        if max_i < 0 or max_j < 0:
-            return None
-        i = min(max(0, ref.i), max_i)
-        j = min(max(0, ref.j), max_j)
-        if (i, j) == (ref.i, ref.j):
-            return ref
-        return Ref(ref.kind, mesh_id=ref.mesh_id, i=i, j=j)
+        return ref if self.ref_exists(ref) else None
+
+    def predict_topology_impact(self, mesh_id: str, nx: int, ny: int) -> dict[str, int]:
+        """Count stored references that would be lost if *mesh_id* became ``nx`` × ``ny``.
+
+        Pure prediction: nothing is mutated, so the UI can warn before applying.
+        """
+        lost = {"highlights": 0, "selection_sets": 0}
+        for group in self.highlights:
+            lost["highlights"] += sum(
+                1 for ref in group.refs
+                if ref.mesh_id == mesh_id
+                and ref.kind in ("node", "hedge", "vedge", "cell")
+                and not self.index_valid(ref.kind, ref.i, ref.j, nx, ny)
+            )
+        for selection_set in self.selection_sets:
+            lost["selection_sets"] += sum(
+                1 for ref in selection_set.refs
+                if ref.mesh_id == mesh_id
+                and ref.kind in ("node", "hedge", "vedge", "cell")
+                and not self.index_valid(ref.kind, ref.i, ref.j, nx, ny)
+            )
+        return lost
+
+    def topology_impact(self, mesh_id: str) -> dict[str, int]:
+        """Count stored references that would be lost for *mesh_id*.
+
+        Used to warn before a mesh is regenerated with a different topology.
+        Annotations attach to whole shapes/meshes, so they survive topology
+        changes and are not counted here.
+        """
+        lost = {"highlights": 0, "selection_sets": 0}
+        for group in self.highlights:
+            lost["highlights"] += sum(
+                1 for ref in group.refs
+                if ref.is_mesh_element and ref.mesh_id == mesh_id and self.normalize_ref(ref) is None
+            )
+        for selection_set in self.selection_sets:
+            lost["selection_sets"] += sum(
+                1 for ref in selection_set.refs
+                if ref.is_mesh_element and ref.mesh_id == mesh_id and self.normalize_ref(ref) is None
+            )
+        return lost
 
     def prune_invalid_refs(self) -> int:
-        """Normalize every stored reference; returns the number changed."""
+        """Drop every stored reference that no longer resolves; returns the count."""
         changed = 0
         for group in self.highlights:
             refs: list[Ref] = []
@@ -755,8 +788,6 @@ class Layout:
                 if fixed is None:
                     changed += 1
                     continue
-                if fixed != ref:
-                    changed += 1
                 if fixed not in seen:
                     seen.add(fixed)
                     refs.append(fixed)
@@ -769,8 +800,6 @@ class Layout:
                 if fixed is None:
                     changed += 1
                     continue
-                if fixed != ref:
-                    changed += 1
                 if fixed not in seen:
                     seen.add(fixed)
                     refs.append(fixed)

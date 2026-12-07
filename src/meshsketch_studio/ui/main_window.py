@@ -1474,6 +1474,8 @@ class MainWindow(QMainWindow):
         menu = self._selection_sets_menu
         menu.clear()
         layout = self.view.document
+        if layout is None:
+            return
         for selection_set in layout.selection_sets:
             action = menu.addAction(selection_set.name)
             action.triggered.connect(
