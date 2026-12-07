@@ -40,7 +40,8 @@ def view(qtbot):
     return canvas
 
 
-def _send(view: CanvasView, kind: str, world: Vec2, buttons=Qt.MouseButton.NoButton) -> None:
+def _send(view: CanvasView, kind: str, world: Vec2, buttons=Qt.MouseButton.NoButton,
+          modifiers=Qt.KeyboardModifier.NoModifier) -> None:
     pos = view.mapFromScene(QPointF(world.x, world.y))
     event = QMouseEvent(
         QEvent.Type.MouseButtonPress if kind == "press" else
@@ -50,9 +51,14 @@ def _send(view: CanvasView, kind: str, world: Vec2, buttons=Qt.MouseButton.NoBut
         QPointF(view.viewport().mapToGlobal(pos)),
         Qt.MouseButton.LeftButton,
         buttons,
-        Qt.KeyboardModifier.NoModifier,
+        modifiers,
     )
     QApplication.sendEvent(view.viewport(), event)
+
+
+def _click(view: CanvasView, world: Vec2, modifiers=Qt.KeyboardModifier.NoModifier) -> None:
+    _send(view, "press", world, Qt.MouseButton.LeftButton, modifiers)
+    _send(view, "release", world, Qt.MouseButton.NoButton, modifiers)
 
 
 def _drag(view: CanvasView, start: Vec2, end: Vec2) -> None:
@@ -140,3 +146,60 @@ def test_annotation_tools_create_objects(view) -> None:
     kinds = [a.kind for a in view.document.annotations]
     assert kinds == ["text", "arrow", "dimension", "magnifier", "numbering"]
     assert view.undo_stack.count == 5
+
+
+def test_ctrl_click_adds_and_removes_from_selection(view) -> None:
+    """VIEW-02: Ctrl+left click adds/removes; a plain click replaces."""
+    view.tools.set_tool("rect")
+    _drag(view, Vec2(40, 40), Vec2(80, 70))
+    view.tools.set_tool("rect")
+    _drag(view, Vec2(120, 40), Vec2(160, 70))
+    view.tools.set_tool("select")
+
+    _click(view, Vec2(60, 55))
+    assert len([r for r in view.selection if r.kind == "shape"]) == 1
+
+    _click(view, Vec2(140, 55), Qt.KeyboardModifier.ControlModifier)
+    assert len([r for r in view.selection if r.kind == "shape"]) == 2
+
+    _click(view, Vec2(140, 55), Qt.KeyboardModifier.ControlModifier)
+    assert len([r for r in view.selection if r.kind == "shape"]) == 1
+
+
+def test_plain_click_replaces_selection(view) -> None:
+    view.tools.set_tool("rect")
+    _drag(view, Vec2(40, 40), Vec2(80, 70))
+    view.tools.set_tool("rect")
+    _drag(view, Vec2(120, 40), Vec2(160, 70))
+    view.tools.set_tool("select")
+
+    _click(view, Vec2(60, 55))
+    _click(view, Vec2(140, 55))
+    assert len([r for r in view.selection if r.kind == "shape"]) == 1
+
+
+def test_ctrl_drag_box_extends_selection(view) -> None:
+    view.tools.set_tool("rect")
+    _drag(view, Vec2(40, 40), Vec2(80, 70))
+    view.tools.set_tool("rect")
+    _drag(view, Vec2(200, 200), Vec2(240, 230))
+    view.tools.set_tool("select")
+
+    _click(view, Vec2(60, 55))
+    ctrl = Qt.KeyboardModifier.ControlModifier
+    _send(view, "press", Vec2(190, 190), Qt.MouseButton.LeftButton, ctrl)
+    _send(view, "move", Vec2(250, 240), Qt.MouseButton.LeftButton, ctrl)
+    _send(view, "release", Vec2(250, 240), Qt.MouseButton.NoButton, ctrl)
+    assert len([r for r in view.selection if r.kind == "shape"]) == 2
+
+
+def test_triangle_tool_creates_shape_from_three_clicks(view) -> None:
+    """GEO-01: triangles are drawn with three clicks."""
+    view.tools.set_tool("triangle")
+    for point in (Vec2(40, 40), Vec2(140, 40), Vec2(90, 120)):
+        _click(view, point)
+    assert len(view.document.shapes) == 1
+    shape = view.document.shapes[0]
+    assert shape.type == "triangle"
+    assert len(shape.outline_world()) == 3
+    assert view.tools.active_name == "select"

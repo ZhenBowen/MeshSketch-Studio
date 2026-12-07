@@ -16,6 +16,7 @@ CREATE_TOOLS = (
     "square",
     "circle",
     "ellipse",
+    "triangle",
     "line",
     "arrow",
     "polyline",

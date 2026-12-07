@@ -31,12 +31,26 @@ def window(qtbot, tmp_path):
 
 
 def test_default_docks(window) -> None:
+    """UI-01: Project/Layers leftmost, Properties next to them, canvas rightmost."""
     assert window.project_panel.objectName() == "ProjectDock"
     assert window.layers_panel.objectName() == "LayersDock"
     assert window.properties_panel.objectName() == "PropertiesDock"
-    assert window.dockWidgetArea(window.project_panel) == Qt.DockWidgetArea.LeftDockWidgetArea
-    assert window.dockWidgetArea(window.layers_panel) == Qt.DockWidgetArea.LeftDockWidgetArea
-    assert window.dockWidgetArea(window.properties_panel) == Qt.DockWidgetArea.RightDockWidgetArea
+    left = Qt.DockWidgetArea.LeftDockWidgetArea
+    assert window.dockWidgetArea(window.project_panel) == left
+    assert window.dockWidgetArea(window.layers_panel) == left
+    assert window.dockWidgetArea(window.properties_panel) == left
+    assert not window.properties_panel.isFloating()
+
+
+def test_properties_sits_between_project_column_and_canvas(window) -> None:
+    """Properties must be to the right of Project/Layers but left of the canvas."""
+    window.resize(1440, 900)
+    project = window.project_panel.frameGeometry()
+    properties = window.properties_panel.frameGeometry()
+    canvas = window.view.frameGeometry()
+    assert project.left() <= properties.left()
+    assert properties.right() <= canvas.left() + 1
+    assert canvas.width() > properties.width()
 
 
 def test_add_mesh_and_delete(window, qtbot) -> None:
@@ -362,3 +376,69 @@ def test_regenerate_predicts_losses_before_applying(window) -> None:
     )
     assert layout.predict_topology_impact(mesh.id, 5, 5) == {"highlights": 1, "selection_sets": 0}
     assert layout.predict_topology_impact(mesh.id, 10, 10) == {"highlights": 0, "selection_sets": 0}
+
+
+def test_default_selection_target_is_geometry_object(window) -> None:
+    """SEL-01: the default target is Geometry + Object."""
+    filters = window.view.settings["selection_filters"]
+    assert filters["geo"] == {"object": True, "edge": False, "point": False}
+    assert filters["grid"] == {"node": False, "edge": False, "cell": False, "mesh": False}
+    assert window._filter_category == "geometry"
+    assert window._filter_subtype == "object"
+
+
+def test_g_toggles_category_and_digits_pick_subtype(window) -> None:
+    window._toggle_filter_category()
+    assert window._filter_category == "grid"
+    assert window._filter_subtype == "node"
+
+    window._set_filter_subtype_index(2)
+    assert window._filter_subtype == "cell"
+    filters = window.view.settings["selection_filters"]
+    assert filters["grid"] == {"node": False, "edge": False, "cell": True, "mesh": False}
+    assert filters["geo"] == {"object": False, "edge": False, "point": False}
+
+    window._toggle_filter_category()
+    assert window._filter_category == "geometry"
+    window._set_filter_subtype_index(0)
+    assert window._filter_subtype == "point"
+
+
+def test_whole_mesh_is_a_separate_target(window) -> None:
+    window._set_filter_whole_mesh()
+    filters = window.view.settings["selection_filters"]
+    assert filters["grid"]["mesh"] is True
+    assert not any(filters["grid"][k] for k in ("node", "edge", "cell"))
+    assert not any(filters["geo"].values())
+
+
+def test_grid_subtype_only_hits_that_subtype(window) -> None:
+    window._add_mesh(Mesh(nx=5, ny=5, dx=20.0, dy=20.0))
+    layout = window.view.document
+    mesh = layout.meshes[0]
+    centre = mesh.cell_center_world(2, 2)
+    tolerance = window.view.pick_tolerance()
+
+    window._apply_selection_filter("grid", "cell")
+    hits = layout.hit_test_all(centre, tolerance, {"grid.cell"})
+    assert [ref.kind for ref in hits] == ["cell"]
+
+    window._apply_selection_filter("grid", "node")
+    node = mesh.node_world(2, 2)
+    hits = layout.hit_test_all(node, tolerance, {"grid.node"})
+    assert [ref.kind for ref in hits] == ["node"]
+
+
+def test_switching_target_drops_incompatible_selection_but_keeps_highlights(window) -> None:
+    from meshsketch_studio.core.document import HighlightGroup
+
+    window._add_mesh(Mesh(nx=5, ny=5, dx=20.0, dy=20.0))
+    layout = window.view.document
+    mesh = layout.meshes[0]
+    cell = Ref.cell(mesh.id, 1, 1)
+    layout.highlights.append(HighlightGroup(id="hg", name="g", refs=[cell]))
+    window.view.set_selection([cell])
+
+    window._apply_selection_filter("geometry", "object")
+    assert window.view.selection == set()
+    assert layout.highlights[0].refs == [cell]

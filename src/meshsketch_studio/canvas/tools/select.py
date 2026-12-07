@@ -119,8 +119,9 @@ class SelectTool(CanvasTool):
         # A click that only lands on a whole mesh or a cell (background faces)
         # starts a rubber band.  A click without dragging still selects the
         # object on release.  A shape/node/edge hit blocks the band.
+        # Ctrl keeps the band so Ctrl+drag can extend the selection (VIEW-02).
         blocking = [ref for ref in hits if ref.kind not in ("mesh", "cell")]
-        if hits and not blocking and not alt and not self.shift(event):
+        if hits and not blocking and not alt:
             self._pending_hits = hits
             self._banding = True
             self.view.set_rubber_band(QRectF(point.x, point.y, 0, 0))
@@ -135,11 +136,11 @@ class SelectTool(CanvasTool):
             else:
                 self._cycle_index = 0
             ref = hits[index]
-            if self.shift(event):
+            if self.control(event):
                 self.view.toggle_selection(ref)
             elif ref not in self.view.selection:
                 self.view.set_selection([ref])
-            if not self.shift(event) and self._movable_refs():
+            if not self.control(event) and self._movable_refs():
                 self._moving = True
                 self._remember_originals()
                 self.view.begin_edit()
@@ -147,7 +148,7 @@ class SelectTool(CanvasTool):
             return
 
         # Empty space: start a rubber band selection.
-        if not self.shift(event):
+        if not self.control(event):
             self.view.clear_selection()
         self._banding = True
         self.view.set_rubber_band(QRectF(point.x, point.y, 0, 0))
@@ -179,7 +180,10 @@ class SelectTool(CanvasTool):
             self.view.set_rubber_band(None)
             if (point - self._start).length < max(self.view.pick_tolerance(), 1e-6):
                 if self._pending_hits:
-                    self.view.set_selection(self._pending_hits)
+                    if self.control(event):
+                        self.view.set_selection(set(self.view.selection) | set(self._pending_hits))
+                    else:
+                        self.view.set_selection(self._pending_hits)
                 self._pending_hits = []
                 return
             self._pending_hits = []
@@ -189,7 +193,7 @@ class SelectTool(CanvasTool):
             if document is None:
                 return
             refs = document.query_rect((x0, y0, x1, y1), self.filters())
-            if self.shift(event):
+            if self.control(event):
                 self.view.set_selection(self.view.selection | set(refs))
             else:
                 self.view.set_selection(refs)

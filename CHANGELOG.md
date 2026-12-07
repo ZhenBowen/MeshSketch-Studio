@@ -2,7 +2,31 @@
 
 ## [Unreleased]
 
-### Fixed
+### Fixed (batch 2 — layout and selection)
+
+- **UI-01**: Properties was docked at the right edge of the window. UI-01
+  requires Project/Layers leftmost, Properties immediately to their right and
+  the canvas to the right of both. `test_default_docks` asserted the wrong
+  layout and has been corrected.
+- **SEL-01**: the selection target had only a geometry/grid/all switch, so a
+  node-only, edge-only or cell-only target was unreachable and 1/2/3 were
+  bound to the category instead of the sub-type. There are now two explicit
+  layers (category × sub-type), the default is Geometry + Object, G toggles the
+  category, 1/2/3 pick the sub-type, whole mesh has its own command, and both
+  are shown in the toolbar. Switching the target drops the incompatible
+  temporary selection and leaves permanent highlights and selection sets alone.
+- **VIEW-02**: multi-select was bound to Shift. Ctrl+click now adds/removes and
+  Ctrl+drag extends a box selection; Shift keeps its angle-snap meaning.
+- **GEO-01**: triangles could not be drawn at all. The three-click tool is
+  registered and in the Geometry menu.
+- Four more translation keys were missing (`label.text` and three attachment
+  labels); the zh and en tables are now symmetric.
+
+### Tests
+
+- 122 passing (was 112).
+
+### Fixed (batch 1 — data integrity)
 
 - Mesh regeneration no longer re-points stored references at a different
   element. `Layout.normalize_ref()` used to clamp an out-of-range index to the

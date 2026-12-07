@@ -37,6 +37,7 @@ class CreateShapeTool(CanvasTool):
             "arrow": "Arrow: drag to draw",
             "polyline": "Polyline: click points, double click or Enter to finish",
             "polygon": "Polygon: click points, double click or Enter to close",
+            "triangle": "Triangle: click three points",
             "arc": "Arc: click center, start point and end point",
             "point": "Point: click to place",
         }
@@ -80,6 +81,9 @@ class CreateShapeTool(CanvasTool):
             return
         self._points.append(point)
         self._current = point
+        if self.shape_type == "triangle" and len(self._points) >= 3:
+            self._finish_path(close=True)
+            return
         self.view.viewport().update()
 
     def mouse_move(self, point: Vec2, event: QMouseEvent) -> None:
@@ -174,7 +178,10 @@ class CreateShapeTool(CanvasTool):
         if len(points) < 2:
             self.cancel()
             return
-        kind = ShapeType.POLYGON.value if close else ShapeType.POLYLINE.value
+        if self.shape_type == "triangle":
+            kind = ShapeType.TRIANGLE.value
+        else:
+            kind = ShapeType.POLYGON.value if close else ShapeType.POLYLINE.value
         self._add(Shape.from_world_points(points, kind))
         self._complete()
 

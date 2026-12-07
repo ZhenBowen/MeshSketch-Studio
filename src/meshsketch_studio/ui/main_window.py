@@ -10,6 +10,7 @@ from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QKeySe
 from PySide6.QtWidgets import (
     QApplication,
     QColorDialog,
+    QComboBox,
     QDockWidget,
     QFileDialog,
     QInputDialog,
@@ -57,6 +58,14 @@ from .theme import apply_theme
 log = get_logger(__name__)
 FILE_FILTER = "MeshSketch project (*.msketch);;All files (*)"
 
+# SEL-01: the selection target has two explicit layers. 1/2/3 address the first
+# three sub-types of the active category; the whole-mesh target has its own
+# command because it is not part of the point/edge/face triple.
+FILTER_SUBTYPES: dict[str, tuple[str, ...]] = {
+    "geometry": ("point", "edge", "object"),
+    "grid": ("node", "edge", "cell"),
+}
+
 
 class MainWindow(QMainWindow):
     def __init__(self, settings: Settings, translator: Translator) -> None:
@@ -68,6 +77,10 @@ class MainWindow(QMainWindow):
         self.current_path: Path | None = None
         self._saved_layout_state: bytes | None = None
         self._canvas_only = False
+        # SEL-01 default target: Geometry + Object.
+        self._filter_category = "geometry"
+        self._filter_subtype = "object"
+        self._filter_last = {"geometry": "object", "grid": "node"}
 
         self.setObjectName("MainWindow")
         self.resize(1440, 900)
@@ -93,13 +106,12 @@ class MainWindow(QMainWindow):
             dock.setAllowedAreas(Qt.DockWidgetArea.AllDockWidgetAreas)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.project_panel)
         self.splitDockWidget(self.project_panel, self.layers_panel, Qt.Orientation.Vertical)
-        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.properties_panel)
+        self._dock_properties_beside_project()
         self.navigator_panel = NavigatorPanel(self.view, self.tr, self)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.navigator_panel)
-        self.tabifyDockWidget(self.properties_panel, self.navigator_panel)
         self.navigator_panel.hide()
         self.resizeDocks([self.project_panel, self.layers_panel], [330, 260], Qt.Orientation.Vertical)
-        self.resizeDocks([self.properties_panel], [310], Qt.Orientation.Horizontal)
+        self.resizeDocks([self.project_panel, self.properties_panel], [220, 300], Qt.Orientation.Horizontal)
 
         # -- actions / menus -------------------------------------------
         self._actions: dict[str, QAction] = {}
@@ -158,8 +170,8 @@ class MainWindow(QMainWindow):
             "pick_tolerance_px": float(s.get("selection.pick_tolerance_px", 6.0)),
             "undo_capacity": int(s.get("undo.capacity", 100)),
             "selection_filters": {
-                "geo": {"object": True, "edge": True, "point": True},
-                "grid": {"node": True, "edge": True, "cell": True, "mesh": True},
+                "geo": {"object": True, "edge": False, "point": False},
+                "grid": {"node": False, "edge": False, "cell": False, "mesh": False},
             },
             "show_status": True,
             "show_rulers": bool(s.get("canvas.show_rulers", True)),
@@ -217,10 +229,10 @@ class MainWindow(QMainWindow):
         self._tool_group.setExclusive(True)
         tool_keys = {
             "tool.select": "select", "tool.rect": "rect", "tool.square": "square",
-            "tool.circle": "circle", "tool.ellipse": "ellipse", "tool.line": "line",
-            "tool.arrow": "arrow", "tool.polyline": "polyline", "tool.polygon": "polygon",
-            "tool.arc": "arc", "tool.point": "point", "tool.resize": "resize",
-            "tool.rotate": "rotate",
+            "tool.circle": "circle", "tool.ellipse": "ellipse", "tool.triangle": "triangle",
+            "tool.line": "line", "tool.arrow": "arrow", "tool.polyline": "polyline",
+            "tool.polygon": "polygon", "tool.arc": "arc", "tool.point": "point",
+            "tool.resize": "resize", "tool.rotate": "rotate",
         }
         self._tool_ids: dict[str, str] = {}
         for key, tool in tool_keys.items():
@@ -229,16 +241,14 @@ class MainWindow(QMainWindow):
             self._tool_group.addAction(action)
             self._tool_ids[key] = tool
         act("action.new_mesh", self._new_mesh, "Ctrl+M")
-        # Selection filters
-        self._filter_group = QActionGroup(self)
-        self._filter_group.setExclusive(True)
-        for key, mode, shortcut in (
-            ("action.filter_geometry", "geometry", "1"),
-            ("action.filter_grid", "grid", "2"),
-            ("action.filter_all", "all", "3"),
-        ):
-            action = act(key, lambda _c=False, m=mode: self._set_filter_mode(m), shortcut, True, mode == "all")
-            self._filter_group.addAction(action)
+        # Selection filters: two explicit layers (SEL-01).
+        # G toggles the category, 1/2/3 pick the sub-type inside it, and the
+        # whole-mesh target has its own command.
+        act("action.filter_toggle", self._toggle_filter_category, "G")
+        for index, shortcut in ((0, "1"), (1, "2"), (2, "3")):
+            act(f"action.filter_subtype_{index + 1}",
+                lambda _c=False, i=index: self._set_filter_subtype_index(i), shortcut)
+        act("action.filter_whole_mesh", self._set_filter_whole_mesh, "4")
         act("action.snap_toggle", self._toggle_snap, "Ctrl+Shift+G", True, True)
         # View
         act("action.zoom_in", self.view.zoom_in, "Ctrl+=")
@@ -336,8 +346,9 @@ class MainWindow(QMainWindow):
         for key in ("action.new_mesh",):
             geometry.addAction(self._actions[key])
         geometry.addSeparator()
-        for key in ("tool.rect", "tool.square", "tool.circle", "tool.ellipse", "tool.line",
-                    "tool.arrow", "tool.polyline", "tool.polygon", "tool.arc", "tool.point"):
+        for key in ("tool.rect", "tool.square", "tool.circle", "tool.ellipse", "tool.triangle",
+                    "tool.line", "tool.arrow", "tool.polyline", "tool.polygon", "tool.arc",
+                    "tool.point"):
             geometry.addAction(self._actions[key])
         geometry.addSeparator()
         geometry.addAction(self._actions["action.measure"])
@@ -345,6 +356,10 @@ class MainWindow(QMainWindow):
 
         selection = self._menu(bar, "menu.selection")
         for key in ("action.select_all", "action.deselect", "action.delete"):
+            selection.addAction(self._actions[key])
+        selection.addSeparator()
+        for key in ("action.filter_toggle", "action.filter_subtype_1", "action.filter_subtype_2",
+                    "action.filter_subtype_3", "action.filter_whole_mesh"):
             selection.addAction(self._actions[key])
         selection.addSeparator()
         selection.addAction(self._actions["action.selection_set_save"])
@@ -444,8 +459,29 @@ class MainWindow(QMainWindow):
         for key in ("action.zoom_in", "action.zoom_out", "action.fit"):
             toolbar.addAction(self._actions[key])
         toolbar.addSeparator()
+        # SEL-01: the current selection category and sub-type are always visible.
+        toolbar.addWidget(QLabel(self.tr("filter.category") + " ", toolbar))
+        self._filter_category_combo = QComboBox(toolbar)
+        self._filter_category_combo.addItem(self.tr("filter.category.geometry"), "geometry")
+        self._filter_category_combo.addItem(self.tr("filter.category.grid"), "grid")
+        self._filter_category_combo.currentIndexChanged.connect(
+            lambda _i: self._apply_selection_filter(
+                self._filter_category_combo.currentData(),
+                self._filter_last.get(self._filter_category_combo.currentData(), "object"),
+            )
+        )
+        toolbar.addWidget(self._filter_category_combo)
+        self._filter_subtype_combo = QComboBox(toolbar)
+        self._filter_subtype_combo.currentIndexChanged.connect(
+            lambda _i: self._apply_selection_filter(
+                self._filter_category, self._filter_subtype_combo.currentData()
+            )
+        )
+        toolbar.addWidget(self._filter_subtype_combo)
+        toolbar.addSeparator()
         for key in ("action.snap_toggle", "action.settings"):
             toolbar.addAction(self._actions[key])
+        self._sync_filter_widgets()
 
     def _build_statusbar(self) -> None:
         bar = QStatusBar(self)
@@ -480,6 +516,7 @@ class MainWindow(QMainWindow):
             action.setText(tr(key))
         for dock in (self.project_panel, self.layers_panel, self.properties_panel):
             dock.retranslate(tr)
+        self._retranslate_filter_widgets()
         self.project_panel.setWindowTitle(tr("panel.project"))
         self.layers_panel.setWindowTitle(tr("panel.layers"))
         self.properties_panel.setWindowTitle(tr("panel.properties"))
@@ -1352,20 +1389,104 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # view helpers
     # ------------------------------------------------------------------
-    def _set_filter_mode(self, mode: str) -> None:
-        if mode == "geometry":
-            geo, grid = True, False
-        elif mode == "grid":
-            geo, grid = False, True
-        else:
-            geo, grid = True, True
-        self.view.settings["selection_filters"] = {
-            "geo": {"object": geo, "edge": geo, "point": geo},
-            "grid": {"node": grid, "edge": grid, "cell": grid, "mesh": grid},
+    def _apply_selection_filter(self, category: str, subtype: str) -> None:
+        """Set the selection target to one category and one sub-type (SEL-01)."""
+        if category not in FILTER_SUBTYPES:
+            return
+        if subtype not in FILTER_SUBTYPES[category] and subtype != "mesh":
+            return
+        self._filter_category = category
+        self._filter_subtype = subtype
+        self._filter_last[category] = subtype
+        filters = {
+            "geo": {"object": False, "edge": False, "point": False},
+            "grid": {"node": False, "edge": False, "cell": False, "mesh": False},
         }
-        key = {"geometry": "action.filter_geometry", "grid": "action.filter_grid", "all": "action.filter_all"}[mode]
-        if key in self._actions:
-            self._actions[key].setChecked(True)
+        group = "geo" if category == "geometry" else "grid"
+        filters[group][subtype] = True
+        self.view.settings["selection_filters"] = filters
+        self._drop_incompatible_selection()
+        self._sync_filter_widgets()
+        self.view.viewport().update()
+
+    def _toggle_filter_category(self) -> None:
+        """G switches between the geometry and grid categories (VIEW-04)."""
+        category = "grid" if self._filter_category == "geometry" else "geometry"
+        self._apply_selection_filter(category, self._filter_last[category])
+
+    def _set_filter_subtype_index(self, index: int) -> None:
+        """1/2/3 select the point / edge / face target of the current category."""
+        subtypes = FILTER_SUBTYPES[self._filter_category]
+        if 0 <= index < len(subtypes):
+            self._apply_selection_filter(self._filter_category, subtypes[index])
+
+    def _set_filter_whole_mesh(self) -> None:
+        self._apply_selection_filter("grid", "mesh")
+
+    def _filter_allows(self, ref: Ref) -> bool:
+        filters = self.view.settings.get("selection_filters", {})
+        geo = filters.get("geo", {})
+        grid = filters.get("grid", {})
+        if ref.kind == "shape":
+            return bool(geo.get("object") or geo.get("edge") or geo.get("point"))
+        if ref.kind == "annotation":
+            return bool(geo.get("object"))
+        if ref.kind == "node":
+            return bool(grid.get("node"))
+        if ref.kind in ("hedge", "vedge"):
+            return bool(grid.get("edge"))
+        if ref.kind == "cell":
+            return bool(grid.get("cell"))
+        if ref.kind == "mesh":
+            return bool(grid.get("mesh"))
+        return True
+
+    def _drop_incompatible_selection(self) -> None:
+        """Switching the target clears the incompatible temporary selection.
+
+        Permanent highlights and named selection sets live in the document and
+        are never touched here (SEL-01).
+        """
+        kept = {ref for ref in self.view.selection if self._filter_allows(ref)}
+        if kept != set(self.view.selection):
+            self.view.set_selection(kept)
+
+    def _retranslate_filter_widgets(self) -> None:
+        combo_category = getattr(self, "_filter_category_combo", None)
+        if combo_category is not None:
+            for index in range(combo_category.count()):
+                data = combo_category.itemData(index)
+                combo_category.setItemText(index, self.tr(f"filter.category.{data}"))
+        combo_subtype = getattr(self, "_filter_subtype_combo", None)
+        if combo_subtype is not None:
+            for index in range(combo_subtype.count()):
+                data = combo_subtype.itemData(index)
+                combo_subtype.setItemText(index, self.tr(f"filter.subtype.{data}"))
+
+    def _sync_filter_widgets(self) -> None:
+        combo_category = getattr(self, "_filter_category_combo", None)
+        combo_subtype = getattr(self, "_filter_subtype_combo", None)
+        if combo_category is not None:
+            index = combo_category.findData(self._filter_category)
+            if index >= 0 and combo_category.currentIndex() != index:
+                combo_category.blockSignals(True)
+                combo_category.setCurrentIndex(index)
+                combo_category.blockSignals(False)
+        if combo_subtype is not None:
+            subtypes = FILTER_SUBTYPES[self._filter_category]
+            wanted = list(subtypes) + (["mesh"] if self._filter_category == "grid" else [])
+            current = [combo_subtype.itemData(i) for i in range(combo_subtype.count())]
+            if current != wanted:
+                combo_subtype.blockSignals(True)
+                combo_subtype.clear()
+                for name in wanted:
+                    combo_subtype.addItem(self.tr(f"filter.subtype.{name}"), name)
+                combo_subtype.blockSignals(False)
+            index = combo_subtype.findData(self._filter_subtype)
+            if index >= 0 and combo_subtype.currentIndex() != index:
+                combo_subtype.blockSignals(True)
+                combo_subtype.setCurrentIndex(index)
+                combo_subtype.blockSignals(False)
 
     def _toggle_snap(self, checked: bool) -> None:
         self.view.settings["snap_enabled"] = bool(checked)
@@ -1393,15 +1514,27 @@ class MainWindow(QMainWindow):
         self._toolbar.setVisible(not self._canvas_only)
         self.statusBar().setVisible(not self._canvas_only)
 
+    def _dock_properties_beside_project(self) -> None:
+        """Put Properties immediately right of the Project/Layers column (UI-01).
+
+        UI-01 requires Project/Layers leftmost, Properties next to them and the
+        canvas to the right of both; Properties must never default to the right
+        edge of the window.
+        """
+        self.properties_panel.setFloating(False)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.properties_panel)
+        self.splitDockWidget(self.project_panel, self.properties_panel,
+                             Qt.Orientation.Horizontal)
+
     def _apply_default_layout(self) -> None:
         for dock in (self.project_panel, self.layers_panel, self.properties_panel):
             dock.setFloating(False)
             dock.setVisible(True)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.project_panel)
         self.splitDockWidget(self.project_panel, self.layers_panel, Qt.Orientation.Vertical)
-        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.properties_panel)
+        self._dock_properties_beside_project()
         self.resizeDocks([self.project_panel, self.layers_panel], [260, 260], Qt.Orientation.Vertical)
-        self.resizeDocks([self.project_panel, self.properties_panel], [250, 340], Qt.Orientation.Horizontal)
+        self.resizeDocks([self.project_panel, self.properties_panel], [220, 300], Qt.Orientation.Horizontal)
         self.project_panel.setWindowTitle(self.tr("panel.project"))
         self.layers_panel.setWindowTitle(self.tr("panel.layers"))
         self.properties_panel.setWindowTitle(self.tr("panel.properties"))
@@ -1429,7 +1562,7 @@ class MainWindow(QMainWindow):
                 self.splitDockWidget(self.project_panel, self.layers_panel,
                                      Qt.Orientation.Vertical)
         if properties and where == "right":
-            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.properties_panel)
+            self._dock_properties_beside_project()
         elif properties:
             self.properties_panel.setFloating(True)
             screens = QApplication.screens()

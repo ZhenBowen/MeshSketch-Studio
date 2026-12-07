@@ -1,6 +1,7 @@
 # Acceptance matrix
 
-Date: 2026-12-05 · Version: 1.0.1 (final acceptance pass) — 45/45 PASS, 0 PARTIAL
+Date: 2026-12-07 · Version: 1.0.1 + core-defect fixes in progress — see the
+per-row status below; the header count is no longer claimed as 45/45 PASS.
 
 Status legend: **PASS** verified by an automated test or a captured native
 screenshot; **PARTIAL** implemented but a sub-clause of the criterion is not
@@ -8,24 +9,24 @@ covered; **PENDING** not implemented yet.
 
 | ID | Status | Evidence / remaining gap |
 | --- | --- | --- |
-| A01 UI-01 | PASS | Native screenshot: stacked Project/Layers left, Properties right, canvas centre. |
+| A01 UI-01 | PASS | Project/Layers stacked in the leftmost column, Properties immediately to their right, canvas rightmost (`test_default_docks`, `test_properties_sits_between_project_column_and_canvas`). Previously Properties was docked at the right edge, which UI-01 forbids; the assertion in `test_main_window.py` encoded that wrong layout. |
 | A02 UI-02 | PASS | Nested docks, splitter resizing, `resizeDocks` defaults, close/float/tab flags. |
 | A03 UI-02 | PASS | Docks are movable/floatable/tabifiable; no data is stored in the dock widget. |
 | A04 UI-03 | PASS | Reset layout, restore previous workspace and canvas-only actions; project data untouched. |
 | A05 UI-04/CFG | PASS | Layouts persist in settings JSON and restore at start; floating docks whose whole frame is off every screen are moved back onto the primary screen on show and after restore (`_clamp_floating_docks`). |
 | A06 VIEW-01 | PASS | Y-up transform (`m22() < 0`), `test_view_round_trip_preserves_world_point`, status coordinates. |
-| A07 VIEW-02/03 | PASS | Wheel zoom at cursor, right-drag pan with 4 px menu threshold. |
+| A07 VIEW-02/03 | PASS | Wheel zoom at cursor, right-drag pan with 4 px menu threshold; Ctrl+click adds/removes from the selection and Ctrl+drag extends a box selection (`test_ctrl_click_adds_and_removes_from_selection`, `test_plain_click_replaces_selection`, `test_ctrl_drag_box_extends_selection`). Multi-select used to be bound to Shift, which VIEW-02 assigns to Ctrl. |
 | A08 VIEW-03 | PASS | Uniform scale transform (no XY distortion), fit/zoom controls and slider label. |
 | A09 MESH-01/02 | PASS | `test_mesh_a09` — 300 cells/336 nodes/635 edges and 30×10 recomputation. |
 | A10 MESH-02 | PASS | `test_mesh_a10_rect_mode` — 300×60 mm, 50 cells, ratio 2.5. |
 | A11 MESH-03 | PASS | `solve_grid` exact 30×20 and conflict flag for 300×200 h=17. |
 | A12 MESH-04 | PARTIAL | Regeneration no longer re-points old refs: out-of-range indices are dropped, never clamped (`test_mesh_regeneration_drops_out_of_range_refs`, `test_mesh_regeneration_keeps_refs_that_are_still_valid`). `Layout.predict_topology_impact()` reports the loss count and the properties panel asks for confirmation before applying. Missing sub-clause: remapping by spatial position with a preview. |
-| A13 GEO-01 | PASS | All shape tools registered, Esc cancels; automated creation test covers rect, manual checks cover the rest. |
+| A13 GEO-01 | PARTIAL | All shape tools registered and Esc cancels; triangle creation is now covered by `test_triangle_tool_creates_shape_from_three_clicks` (it previously had no tool at all). Missing sub-clauses: Backspace to undo the last vertex, Shift to lock a square while dragging, and self-intersection / zero-area / duplicate-vertex validation when a polygon closes. |
 | A14 GEO-02 | PASS | Nine anchors, keep-world-position switch, A14 position assertions. |
 | A15 TR-01 | PASS | `test_rotation_about_bottom_left_anchor_a15` reproduces (100,100)→(100,140)/(80,100). |
 | A16 TR-01/02 | PASS | Move/rotate/copy/paste/duplicate with new IDs; Ctrl+G groups shapes/meshes, selecting one member expands to the whole group, Ctrl+Shift+U ungroups, membership survives save/load (`test_group_assigns_members_and_expands_selection`, `test_group_and_ungroup_actions`, `test_group_survives_project_roundtrip`). |
 | A17 TR-02 | PASS | `scale_objects(..., sx=, sy=)` rejects anisotropic factors with `ValueError("non-uniform scaling is not supported")`; the UI catches it and shows a warning, so square-cell meshes can never be silently distorted. |
-| A18 SEL-01 | PASS | Geometry/Grid filter groups with shortcuts and toolbar state. |
+| A18 SEL-01 | PASS | Two explicit layers: G toggles the category, 1/2/3 pick the sub-type, whole mesh has its own command; the toolbar always shows both (`test_default_selection_target_is_geometry_object`, `test_g_toggles_category_and_digits_pick_subtype`, `test_whole_mesh_is_a_separate_target`, `test_grid_subtype_only_hits_that_subtype`, `test_switching_target_drops_incompatible_selection_but_keeps_highlights`). Previously only a geometry/grid/all switch existed, so a node-only or edge-only target was unreachable. The optional Smart category is not implemented. |
 | A19 SEL-02 | PASS | Opaque shape does not block grid-node hit (`test_opaque_shape_does_not_block_grid_hit`). |
 | A20 SEL-03 | PASS | O(1) local hit-testing for node/edge/cell with Alt+Click cycling; a 1000-query stress test on a rotated 100×100 mesh passes in well under 2 s (`test_rotated_mesh_hit_test_is_fast_and_local`). |
 | A21 SEL-04 | PASS | Highlight groups (colour picker, visibility, delete) plus named selection sets; both saved with the project. |
