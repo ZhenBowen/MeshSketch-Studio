@@ -848,3 +848,64 @@ def test_scale_bar_and_legend_are_drawn(window) -> None:
     window._new_highlight_group()
     window.view.viewport().update()
     window.repaint()          # would crash if the legend or scale bar were unsafe
+
+
+def test_layers_dock_sits_under_project_only(window) -> None:
+    """Layers belongs under Project, not under the whole left area."""
+    window.resize(1440, 900)
+    project = window.project_panel.frameGeometry()
+    layers = window.layers_panel.frameGeometry()
+    properties = window.properties_panel.frameGeometry()
+    canvas = window.view.frameGeometry()
+    assert abs(layers.width() - project.width()) <= 2
+    assert layers.top() >= project.bottom() - 1
+    assert layers.right() <= project.right() + 2
+    assert properties.left() >= project.right() - 1
+    assert properties.height() > layers.height() + 100
+    assert properties.right() <= canvas.left() + 1
+    # the layer table's first column is the layer's name
+    assert window.layers_panel.table.headerItem().text(0) == "名称"
+    assert not window.layers_panel.table.horizontalScrollBar().isVisible()
+
+
+def test_tree_draws_a_guide_line_for_each_level(qtbot) -> None:
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem
+
+    from meshsketch_studio.ui.panels.project_panel import GuidedTree
+
+    def build(tree):
+        tree.setHeaderHidden(True)
+        tree.setIndentation(18)
+        root = QTreeWidgetItem(["root"])
+        tree.addTopLevelItem(root)
+        for name in ("first", "second"):
+            parent = QTreeWidgetItem([name])
+            root.addChild(parent)
+            for child in ("a", "b"):
+                parent.addChild(QTreeWidgetItem([child]))
+        tree.expandAll()
+        tree.resize(220, 220)
+        tree.show()
+        qtbot.waitExposed(tree)
+
+    def guide_pixels(tree) -> int:
+        image = tree.grab().toImage()
+        colour = QColor(GuidedTree.GUIDE_COLOR)
+        return sum(
+            1 for y in range(image.height()) for x in range(image.width())
+            if image.pixelColor(x, y) == colour
+        )
+
+    guided = GuidedTree()
+    qtbot.addWidget(guided)
+    build(guided)
+    # "first" has a following sibling, so the two rows below it carry a guide;
+    # the subtree of "second" does not.
+    row_height = guided.visualItemRect(guided.topLevelItem(0)).height()
+    assert guide_pixels(guided) == 2 * row_height
+
+    plain = QTreeWidget()
+    qtbot.addWidget(plain)
+    build(plain)
+    assert guide_pixels(plain) == 0

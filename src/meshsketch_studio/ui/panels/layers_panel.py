@@ -67,6 +67,10 @@ class LayersPanel(QDockWidget):
         self.table.setUniformRowHeights(True)
         self.table.setSelectionMode(QTreeWidget.SelectionMode.SingleSelection)
         header = self.table.header()
+        # The last section stretches by default, which pushes the table wider
+        # than the dock; the name column is the one that should take the
+        # spare width.
+        header.setStretchLastSection(False)
         header.setSectionResizeMode(COLUMN_NAME, QHeaderView.ResizeMode.Stretch)
         for column in (COLUMN_VISIBLE, COLUMN_LOCKED, COLUMN_SELECTABLE, COLUMN_EXPORT):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)

@@ -10,7 +10,8 @@ highlight-picking mode for that group; selecting anything else switches back.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtGui import QColor, QPen
 from PySide6.QtWidgets import (
     QDockWidget,
     QHBoxLayout,
@@ -36,6 +37,53 @@ KIND_LAYOUT = "layout"
 KIND_CATEGORY = "category"
 KIND_REF = "ref"
 KIND_HIGHLIGHT = "highlight"
+
+# Categories that start expanded; the rest start collapsed.
+EXPANDED_CATEGORIES = ("meshes", "components", "highlights")
+
+
+class GuidedTree(QTreeWidget):
+    """A tree that draws a vertical guide line for every nesting level.
+
+    The stock widget draws only the expand arrows, which leaves it hard to see
+    which nodes belong together in a deep tree.  One thin line is drawn per
+    ancestor level, at the column where that ancestor's own arrow sits, for as
+    long as the ancestor has a following sibling.
+    """
+
+    GUIDE_COLOR = "#C9D3DF"
+
+    def drawBranches(self, painter, rect, index) -> None:  # noqa: N802 - Qt naming
+        super().drawBranches(painter, rect, index)
+        indent = self.indentation()
+        if indent <= 0 or not index.isValid():
+            return
+        # Depth: top-level rows are 0, their children 1, and so on.  Walking
+        # up from the row ends at the invisible root, whose own parent is
+        # invalid.
+        depth = 0
+        node = index
+        while node.parent().isValid():
+            depth += 1
+            node = node.parent()
+        if depth == 0:
+            return
+        painter.save()
+        pen = QPen(QColor(self.GUIDE_COLOR))
+        pen.setWidth(1)
+        painter.setPen(pen)
+        for level in range(depth - 1, 0, -1):
+            ancestor = index
+            for _ in range(depth - level):
+                ancestor = ancestor.parent()
+            if not ancestor.sibling(ancestor.row() + 1, 0).isValid():
+                continue        # the guide stops at this ancestor's last child
+            # The centre of the ancestor's own branch cell.  Level 0 (the
+            # top-level rows) is left out: its cell lies outside the viewport
+            # and a line on the very edge would only read as a second border.
+            line_x = rect.left() + (level + 0.5) * indent
+            painter.drawLine(QPointF(line_x, rect.top()), QPointF(line_x, rect.bottom()))
+        painter.restore()
 
 
 class ProjectPanel(QDockWidget):
@@ -91,9 +139,10 @@ class ProjectPanel(QDockWidget):
         bar.addStretch(1)
         layout.addLayout(bar)
 
-        self.tree = QTreeWidget(container)
+        self.tree = GuidedTree(container)
         self.tree.setHeaderHidden(True)
         self.tree.setUniformRowHeights(True)
+        self.tree.setIndentation(18)
         self.tree.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._context_menu)
@@ -110,6 +159,9 @@ class ProjectPanel(QDockWidget):
             return
         self._project = project
         self._refreshing = True
+        # The tree is rebuilt from scratch, so what the user had opened has to
+        # be read off the old items first and put back afterwards.
+        expanded = self._capture_expansion()
         self.tree.clear()
         if project is None:
             self._refreshing = False
@@ -119,7 +171,6 @@ class ProjectPanel(QDockWidget):
             root = QTreeWidgetItem([layout.name])
             root.setData(0, ROLE_KIND, KIND_LAYOUT)
             root.setData(0, ROLE_ID, layout.id)
-            root.setExpanded(True)
             self.tree.addTopLevelItem(root)
             if active is not None and layout.id == active.id:
                 font = root.font(0)
@@ -165,16 +216,76 @@ class ProjectPanel(QDockWidget):
                 self._leaf(annotations, annotation.text or annotation.kind,
                            KIND_REF, Ref.annotation(annotation.id))
 
+        self._apply_expansion(expanded)
         self._restore_selection()
         self._refreshing = False
         self._apply_filter(self.search.text())
+
+    # ------------------------------------------------------------------
+    # expansion state
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _node_key(item: QTreeWidgetItem, layout_id: str) -> str:
+        """A stable name for a node, so its open/closed state survives a rebuild."""
+        kind = item.data(0, ROLE_KIND)
+        if kind == KIND_REF:
+            ref = item.data(0, ROLE_REF)
+            return (f"{layout_id}/ref:{ref.kind}:{ref.mesh_id}:{ref.shape_id}:"
+                    f"{ref.annotation_id}:{ref.i}:{ref.j}")
+        return f"{layout_id}/{kind}:{item.data(0, ROLE_ID)}"
+
+    def _capture_expansion(self) -> dict[str, bool]:
+        state: dict[str, bool] = {}
+        for index in range(self.tree.topLevelItemCount()):
+            root = self.tree.topLevelItem(index)
+            layout_id = str(root.data(0, ROLE_ID) or "")
+            state[f"{layout_id}/{KIND_LAYOUT}:{layout_id}"] = root.isExpanded()
+            self._capture_item(root, layout_id, state)
+        return state
+
+    def _capture_item(self, parent: QTreeWidgetItem, layout_id: str,
+                      state: dict[str, bool]) -> None:
+        for index in range(parent.childCount()):
+            child = parent.child(index)
+            state[self._node_key(child, layout_id)] = child.isExpanded()
+            self._capture_item(child, layout_id, state)
+
+    @staticmethod
+    def _default_expanded(item: QTreeWidgetItem) -> bool:
+        kind = item.data(0, ROLE_KIND)
+        if kind == KIND_LAYOUT:
+            return True
+        if kind == KIND_CATEGORY:
+            return str(item.data(0, ROLE_ID)) in EXPANDED_CATEGORIES
+        return False
+
+    def _apply_expansion(self, state: dict[str, bool]) -> None:
+        """Restore the recorded state; nodes that are new keep their default.
+
+        Expansion has to be set here, after every item is attached: calling
+        ``setExpanded`` on an item that is not in the tree yet is silently
+        ignored, which is why a rebuilt tree used to come back fully collapsed.
+        """
+        for index in range(self.tree.topLevelItemCount()):
+            root = self.tree.topLevelItem(index)
+            layout_id = str(root.data(0, ROLE_ID) or "")
+            key = f"{layout_id}/{KIND_LAYOUT}:{layout_id}"
+            root.setExpanded(state.get(key, True))
+            self._apply_item(root, layout_id, state)
+
+    def _apply_item(self, parent: QTreeWidgetItem, layout_id: str,
+                    state: dict[str, bool]) -> None:
+        for index in range(parent.childCount()):
+            child = parent.child(index)
+            key = self._node_key(child, layout_id)
+            child.setExpanded(state[key] if key in state else self._default_expanded(child))
+            self._apply_item(child, layout_id, state)
 
     def _add_category(self, root: QTreeWidgetItem, key: str, title: str,
                       count: int, expanded: bool) -> QTreeWidgetItem:
         item = QTreeWidgetItem([f"{title} ({count})"])
         item.setData(0, ROLE_KIND, KIND_CATEGORY)
         item.setData(0, ROLE_ID, key)
-        item.setExpanded(expanded)
         root.addChild(item)
         return item
 

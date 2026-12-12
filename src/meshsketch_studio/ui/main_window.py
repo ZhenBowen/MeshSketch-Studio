@@ -76,14 +76,12 @@ class MainWindow(ActionsMixin, DocumentMixin, EditMixin, HighlightMixin,
         self.properties_panel = PropertiesPanel(self.view, self.tr, self)
         for dock in (self.project_panel, self.layers_panel, self.properties_panel):
             dock.setAllowedAreas(Qt.DockWidgetArea.AllDockWidgetAreas)
-        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.project_panel)
-        self.splitDockWidget(self.project_panel, self.layers_panel, Qt.Orientation.Vertical)
-        self._dock_properties_beside_project()
+        self._dock_left_column(layers=True)
         self.navigator_panel = NavigatorPanel(self.view, self.tr, self)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.navigator_panel)
         self.navigator_panel.hide()
         self.resizeDocks([self.project_panel, self.layers_panel], [330, 260], Qt.Orientation.Vertical)
-        self.resizeDocks([self.project_panel, self.properties_panel], [220, 300], Qt.Orientation.Horizontal)
+        self.resizeDocks([self.project_panel, self.properties_panel], [260, 300], Qt.Orientation.Horizontal)
 
         # -- actions / menus -------------------------------------------
         self._actions: dict[str, QAction] = {}

@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+### Fixes from the 2026-12-13 review (left column)
+
+- **The layers dock spanned two columns.** It was split off the project dock
+  before the properties dock, which left it under the whole left area. The
+  order of the two splits is now reversed: Project | Properties first, then
+  Project / Layers, so Layers sits under Project alone and Properties runs the
+  full height. The left column is 260 px wide so layer names are not cut off.
+- **The layer table's first column was headed "图层"** under a dock already
+  titled "图层"; it is now "名称". The last column no longer stretches, which
+  had forced a horizontal scrollbar into the table.
+- **The project tree collapsed every time it was rebuilt** (a click on the
+  canvas, a commit, an undo). Expansion was being set on items that were not
+  in the tree yet, where it is silently ignored, so nothing was ever open.
+  The tree now records what was open and puts it back after a rebuild, and a
+  node that is new gets its default.
+- **The tree drew no guide lines.** A thin vertical line now runs down each
+  nesting level, and the indentation is larger.
+
+### Tests
+
+- 195 passing (was 192). New: a flow that keeps the tree's open nodes across
+  canvas clicks and commits, the dock geometry, and the guide lines.
+
 ### Fixes from the 2026-12-13 review (export, flash, snapping)
 
 - **Export landed in the user profile root.** The default file is now

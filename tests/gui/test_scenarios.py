@@ -465,3 +465,56 @@ def test_flow_k_drag_does_not_snap_to_the_moving_shape(window) -> None:
     assert shape.pos.x == pytest.approx(before[0] + dx)
     assert shape.pos.y == pytest.approx(before[1])
     assert 25.0 < dx < 35.0, "the drag itself must be about 30 mm"
+
+
+# ---------------------------------------------------------------------------
+# Flow L: the tree keeps what the user had open
+# ---------------------------------------------------------------------------
+def test_flow_l_tree_keeps_its_open_nodes(window) -> None:
+    from meshsketch_studio.ui.panels.project_panel import ROLE_ID
+
+    window._new_mesh()
+    shape = draw_rect(window, Vec2(40, 40), Vec2(140, 100))
+    window._on_shape_action("new_highlight", shape.id)
+
+    tree = window.project_panel.tree
+
+    def category(key: str):
+        root = tree.topLevelItem(0)
+        return next(root.child(i) for i in range(root.childCount())
+                    if str(root.child(i).data(0, ROLE_ID)) == key)
+
+    # 1. the defaults: the three categories that hold things are open
+    assert tree.topLevelItem(0).isExpanded()
+    assert category("meshes").isExpanded()
+    assert category("components").isExpanded()
+    assert category("highlights").isExpanded()
+    assert not category("selection_sets").isExpanded()
+    assert not category("annotations").isExpanded()
+
+    # 2. the user closes one, opens another
+    category("components").setExpanded(False)
+    category("annotations").setExpanded(True)
+
+    # 3. clicking on the canvas rebuilds the tree, and must not undo that
+    window._on_highlight_group_selected("")      # back to the select tool
+    click_world(window, Vec2(90, 70))
+    assert window.view.selection == {Ref.shape(shape.id)}
+    assert category("meshes").isExpanded()
+    assert not category("components").isExpanded()
+    assert category("annotations").isExpanded()
+
+    # 4. a commit (moving the shape) rebuilds it again
+    window.view.begin_edit()
+    shape.move_to(Vec2(90, 70))
+    window.view.commit_edit("Move")
+    assert not category("components").isExpanded()
+    assert category("annotations").isExpanded()
+    assert category("highlights").isExpanded()
+
+    # 5. a brand-new category node still gets its default
+    window._new_layout()
+    tree = window.project_panel.tree
+    root = tree.topLevelItem(1)
+    assert root.isExpanded()
+    assert root.child(0).isExpanded()          # meshes

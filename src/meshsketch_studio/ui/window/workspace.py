@@ -45,15 +45,30 @@ class WorkspaceMixin:
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.properties_panel)
         self.splitDockWidget(self.project_panel, self.properties_panel,
                              Qt.Orientation.Horizontal)
+    def _dock_left_column(self, layers: bool = True) -> None:
+        """Project over Layers in the leftmost column, Properties beside them.
+
+        The order of the two splits matters.  Project | Properties is split
+        first and Project / Layers second, so Layers sits under Project alone.
+        Splitting the other way round leaves Layers under the whole left
+        area, spanning both columns.
+        """
+        self.project_panel.setFloating(False)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.project_panel)
+        if layers:
+            self.layers_panel.setFloating(False)
+            self._dock_properties_beside_project()
+            self.splitDockWidget(self.project_panel, self.layers_panel,
+                                 Qt.Orientation.Vertical)
+        else:
+            self._dock_properties_beside_project()
     def _apply_default_layout(self) -> None:
         for dock in (self.project_panel, self.layers_panel, self.properties_panel):
             dock.setFloating(False)
             dock.setVisible(True)
-        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.project_panel)
-        self.splitDockWidget(self.project_panel, self.layers_panel, Qt.Orientation.Vertical)
-        self._dock_properties_beside_project()
-        self.resizeDocks([self.project_panel, self.layers_panel], [260, 260], Qt.Orientation.Vertical)
-        self.resizeDocks([self.project_panel, self.properties_panel], [220, 300], Qt.Orientation.Horizontal)
+        self._dock_left_column(layers=True)
+        self.resizeDocks([self.project_panel, self.layers_panel], [330, 260], Qt.Orientation.Vertical)
+        self.resizeDocks([self.project_panel, self.properties_panel], [260, 300], Qt.Orientation.Horizontal)
         self.project_panel.setWindowTitle(self.tr("panel.project"))
         self.layers_panel.setWindowTitle(self.tr("panel.layers"))
         self.properties_panel.setWindowTitle(self.tr("panel.properties"))
@@ -75,11 +90,8 @@ class WorkspaceMixin:
         self.layers_panel.setVisible(layers)
         self.properties_panel.setVisible(properties)
         if project:
-            self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.project_panel)
-            if layers:
-                self.splitDockWidget(self.project_panel, self.layers_panel,
-                                     Qt.Orientation.Vertical)
-        if properties and where == "right":
+            self._dock_left_column(layers=layers)
+        elif properties and where == "right":
             self._dock_properties_beside_project()
         elif properties:
             self.properties_panel.setFloating(True)
