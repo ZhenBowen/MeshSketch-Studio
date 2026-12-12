@@ -226,7 +226,7 @@ def test_array_action_creates_copies(window, monkeypatch):
     from meshsketch_studio.core.entities import Shape
     from meshsketch_studio.core.mathutil import Vec2
     from meshsketch_studio.core.document import Ref
-    from meshsketch_studio.ui import main_window as main_window_module
+    from meshsketch_studio.ui.window import edit as edit_module
 
     shape = Shape.from_world_rect(Vec2(0, 0), Vec2(10, 10))
     window.view.document.add_shape(shape)
@@ -248,7 +248,7 @@ def test_array_action_creates_copies(window, monkeypatch):
                 "count": 4, "radius": 50, "total_angle": 360, "rotate": True,
             }
 
-    monkeypatch.setattr(main_window_module, "ArrayDialog", FakeDialog)
+    monkeypatch.setattr(edit_module, "ArrayDialog", FakeDialog)
     window._array_selection()
     assert len(window.view.document.shapes) == 6
     assert len(window.view.selection) == 5
@@ -314,7 +314,7 @@ def test_highlight_selection_creates_and_clears_group(window, monkeypatch):
     window.view.document.add_shape(shape)
     window.view.set_selection({Ref.shape(shape.id)})
     monkeypatch.setattr(
-        "meshsketch_studio.ui.main_window.QColorDialog.getColor",
+        "meshsketch_studio.ui.window.highlight.QColorDialog.getColor",
         lambda *args, **kwargs: QColor("#FFC000"),
     )
     window._highlight_selection()

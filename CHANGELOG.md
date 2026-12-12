@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Batch 5 — structural refactor
+
+- `ui/main_window.py` went from 2210 lines to 300. The behaviour is split into
+  five mixins under `ui/window/`: `actions` (actions, menus, toolbar, layout
+  tabs, status bar, retranslation), `document` (project lifecycle, settings,
+  autosave), `edit` (undo, clipboard, transforms, styles, export), `highlight`
+  (selection target, highlight groups, selection sets) and `workspace` (docks,
+  presets, canvas-only mode).
+- The highlight rules already live in `core/highlight.py` and `core/coverage.py`
+  as pure functions, and the picking behaviour in
+  `canvas/tools/highlight.py`, so the model, the canvas and the window each
+  own one concern.
+- The properties panel, the layers panel and the project tree use one set of
+  row builders and one rebuild guard, instead of three ad-hoc layouts.
+- Unused imports left behind by the split were removed.
+
+### Tests
+
+- 177 passing, unchanged — the refactor is behaviour-preserving.
+
 ### Batch 4 — layout aligned with the reference design
 
 - A tab bar between the toolbar and the docks, one tab per layout; tabs can be
