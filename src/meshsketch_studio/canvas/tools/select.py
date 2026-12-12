@@ -222,4 +222,4 @@ class SelectTool(CanvasTool):
         self._apply_delta(0.0, 0.0)
 
     def status_text(self) -> str:
-        return self.view.tr("Select: click to pick, drag to move, drag empty space to box-select (Alt cycles, Shift adds)")
+        return self.view.tr("status.tool.select")

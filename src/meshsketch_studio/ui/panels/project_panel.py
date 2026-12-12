@@ -171,7 +171,7 @@ class ProjectPanel(QDockWidget):
 
     def _add_category(self, root: QTreeWidgetItem, key: str, title: str,
                       count: int, expanded: bool) -> QTreeWidgetItem:
-        item = QTreeWidgetItem([f"{title}  {count}"])
+        item = QTreeWidgetItem([f"{title} ({count})"])
         item.setData(0, ROLE_KIND, KIND_CATEGORY)
         item.setData(0, ROLE_ID, key)
         item.setExpanded(expanded)

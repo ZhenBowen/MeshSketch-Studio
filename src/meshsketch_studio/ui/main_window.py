@@ -64,6 +64,9 @@ class MainWindow(ActionsMixin, DocumentMixin, EditMixin, HighlightMixin,
         from ..canvas.view import CanvasView
 
         self.view = CanvasView(self._canvas_settings())
+        # The canvas was built without a translator; give it one so the tool
+        # status messages are not shown as raw keys.
+        self.view.tr = self.tr
         self.view.setObjectName("Canvas")
         self.setCentralWidget(self.view)
 

@@ -316,6 +316,8 @@ class ActionsMixin:
         holder.setMovable(False)
         holder.setFloatable(False)
         holder.setStyleSheet("QToolBar { border: none; }")
+        # Give the tab bar its own row instead of sharing the main toolbar's.
+        self.addToolBarBreak(Qt.ToolBarArea.TopToolBarArea)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, holder)
         self._layout_tabs = QTabBar(holder)
         self._layout_tabs.setDrawBase(False)
@@ -424,6 +426,7 @@ class ActionsMixin:
         for dock in (self.project_panel, self.layers_panel, self.properties_panel):
             dock.retranslate(tr)
         self._retranslate_filter_widgets()
+        self.view.tr = tr
         self.project_panel.setWindowTitle(tr("panel.project"))
         self.layers_panel.setWindowTitle(tr("panel.layers"))
         self.properties_panel.setWindowTitle(tr("panel.properties"))
