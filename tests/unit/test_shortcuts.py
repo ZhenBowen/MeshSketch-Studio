@@ -26,3 +26,18 @@ def test_same_action_repeated_shortcut_is_not_conflict(qapp):
     a = QAction("Only")
     a.setShortcuts([QKeySequence("F5"), QKeySequence("F5")])
     assert find_shortcut_conflicts([a]) == {}
+
+
+def test_long_string_settings_are_accepted(tmp_path) -> None:
+    """The saved workspace is base64 and can outgrow the usual 1000 characters."""
+    from meshsketch_studio.services.settings import Settings
+
+    settings = Settings(tmp_path / "settings.json")
+    long_state = "A" * 5000
+    settings.set("layout.state_b64", long_state)
+    settings.save()
+    assert Settings(tmp_path / "settings.json").get("layout.state_b64") == long_state
+
+    settings.set("general.ui_font", "F" * 5000)
+    settings.save()
+    assert Settings(tmp_path / "settings.json").get("general.ui_font") == "Microsoft YaHei UI"

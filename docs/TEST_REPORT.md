@@ -7,7 +7,7 @@ Platform: Windows, offscreen Qt platform for automated GUI tests
 ## Result
 
 ```
-212 passed
+213 passed
 ```
 
 Command:
@@ -37,7 +37,7 @@ Command:
 | Transform / expressions | 17 | align/distribute/mirror/scale, rectangular/polar arrays, AST expression evaluator |
 | Annotation attachment | 4 | attach/detach, follow on move, offset editing, missing target release, project round-trip |
 | Checks | 5 | measurement, exact convex overlap area, out-of-plate checks |
-| Shortcuts | 3 | conflict detection across action groups |
+| Shortcuts | 4 | conflict detection across action groups, long string settings |
 
 ## Manual checks
 

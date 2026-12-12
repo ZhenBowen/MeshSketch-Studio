@@ -64,6 +64,10 @@ DEFAULTS: dict[str, Any] = {
     "shortcuts": {},
 }
 
+# String settings that may legitimately be much longer than the usual 1000
+# characters.
+LONG_STRINGS = {"layout.state_b64"}
+
 DEFAULT_SHORTCUTS: dict[str, str] = {
     "file.new": "Ctrl+N",
     "file.open": "Ctrl+O",
@@ -141,7 +145,10 @@ class Settings:
         if isinstance(default, (int, float)) and not isinstance(default, bool):
             return isinstance(value, (int, float)) and not isinstance(value, bool)
         if isinstance(default, str):
-            return isinstance(value, str) and len(value) <= 1000
+            # The saved workspace is base64 and grows with the number of docks,
+            # tabs and floating windows, so it gets a much larger allowance.
+            limit = 200_000 if key in LONG_STRINGS else 1000
+            return isinstance(value, str) and len(value) <= limit
         if isinstance(default, dict):
             return isinstance(value, dict)
         return True

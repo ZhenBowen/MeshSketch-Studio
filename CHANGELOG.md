@@ -27,9 +27,11 @@
 
 ### Tests
 
-- 212 passing (was 208): workspace presets, export name and preview
+- 213 passing (was 208): workspace presets, export name and preview
   background, highlights under a hidden grid layer, stacking command on
-  another layout.
+  another layout, and a saved workspace longer than the usual settings limit
+  (the base64 state grows with the number of docks, tabs and floating
+  windows, so it is no longer capped at 1000 characters).
 
 ### Launch, workspace and docs (2026-12-13)
 
