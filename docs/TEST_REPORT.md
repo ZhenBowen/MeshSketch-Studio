@@ -7,7 +7,7 @@ Platform: Windows, offscreen Qt platform for automated GUI tests
 ## Result
 
 ```
-177 passed
+185 passed
 ```
 
 Command:
@@ -21,6 +21,7 @@ Command:
 | Area | Tests | Evidence |
 | --- | --- | --- |
 | Coverage | 10 | cells touched by a shape, boundary contact, rotation, open shapes |
+| User flows | 8 | end-to-end: build a figure, highlight-group lifecycle, shape-owned group, undo/redo and layouts, shrinking a grid, deleting a mesh, export, two layouts |
 | Highlight rules | 9 | new module: cell boundaries, toggling, hover resolution, numbering |
 | Math utilities | 4 | Vec2, rotation, distances, polygon helpers, circle sampling, snapping |
 | Structured mesh | 13 | A09 counts 300/336/635, count change 30×10→341/640, square invariant, rect mode A10, plate solving, refinement-safe hit test, triangles |

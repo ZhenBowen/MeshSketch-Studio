@@ -229,6 +229,7 @@ class DocumentMixin:
         if self.project is None:
             return
         self.view.capture_camera()
+        self._on_highlight_group_selected("")
         self.project.active_layout_id = layout.id
         self.view.set_undo_stack(self._undo_stack_for(layout.id))
         self.view.set_document(layout, keep_view=True)

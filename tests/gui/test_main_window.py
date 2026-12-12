@@ -664,24 +664,27 @@ def test_disable_all_highlights_is_undoable(window) -> None:
 
 
 def test_tree_shows_highlight_groups_and_selecting_one_enters_picking(window) -> None:
+    from meshsketch_studio.ui.panels.project_panel import ROLE_REF
+
     window._add_mesh(Mesh(nx=4, ny=3, dx=10.0, dy=10.0))
     window._new_highlight_group()
     group = window.view.document.highlights[0]
 
     item = _find_tree_item(window, group.id)
     assert item is not None, "the highlight group must appear in the tree"
-
-    # Selecting a different node leaves picking mode.
-    window.view.tools.set_tool("select")
-    window._active_highlight_group = ""
-    item.setSelected(True)
+    # The node of the group just created is selected and picking is active.
+    assert item.isSelected()
     assert window._active_highlight_group == group.id
     assert window.view.tools.active_name == "highlight"
 
-    mesh_item = None
-    from meshsketch_studio.ui.panels.project_panel import ROLE_REF
-    root = window.project_panel.tree.invisibleRootItem()
+    # A rebuild must keep that node selected, otherwise the tree and the
+    # properties panel would disagree about what is being edited.
+    window._refresh_all()
+    item = _find_tree_item(window, group.id)
+    assert item is not None and item.isSelected()
+    assert window._active_highlight_group == group.id
 
+    # Selecting the mesh node leaves picking mode.
     def find_ref(node):
         for i in range(node.childCount()):
             child = node.child(i)
@@ -693,7 +696,7 @@ def test_tree_shows_highlight_groups_and_selecting_one_enters_picking(window) ->
                 return found
         return None
 
-    mesh_item = find_ref(root)
+    mesh_item = find_ref(window.project_panel.tree.invisibleRootItem())
     assert mesh_item is not None
     item.setSelected(False)
     mesh_item.setSelected(True)

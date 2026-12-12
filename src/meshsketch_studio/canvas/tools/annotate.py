@@ -74,7 +74,7 @@ class AnnotationTool(CanvasTool):
             return
         self.view.begin_edit()
         layout = self.view.document
-        layer_id = layout.default_layer().id
+        layer_id = layout.layer_for("annotation").id
         if self.kind == "arrow":
             annotation = Annotation(kind="arrow", pos=start, end=end, layer_id=layer_id,
                                     text="")
@@ -111,7 +111,7 @@ class AnnotationTool(CanvasTool):
     def _create_click(self, point: Vec2) -> None:
         point = self.view.snap(point)
         layout = self.view.document
-        layer_id = layout.default_layer().id
+        layer_id = layout.layer_for("annotation").id
         if self.kind == "text":
             annotation = Annotation(kind="text", text="Text", pos=point, layer_id=layer_id)
         else:

@@ -54,6 +54,8 @@ class ProjectPanel(QDockWidget):
         self.tr = tr
         self._project: Project | None = None
         self._refreshing = False
+        # The highlight group whose node should look selected after a rebuild.
+        self._active_group_id = ""
         # True while this panel is driving the selection; rebuilding the tree
         # from inside its own selection handler would delete the item that is
         # currently emitting the signal.
@@ -220,15 +222,35 @@ class ProjectPanel(QDockWidget):
     # ------------------------------------------------------------------
     # selection
     # ------------------------------------------------------------------
+    def set_active_highlight_group(self, group_id: str) -> None:
+        """Remember which highlight group node must stay selected."""
+        self._active_group_id = group_id or ""
+
     def _restore_selection(self) -> None:
         selected = self.view.selection
-        if not selected:
+        if not selected and not self._active_group_id:
             return
         self.tree.blockSignals(True)
         try:
-            self._walk_select(self.tree.invisibleRootItem(), selected)
+            if selected:
+                self._walk_select(self.tree.invisibleRootItem(), selected)
+            if self._active_group_id:
+                node = self._find_highlight_node(self.tree.invisibleRootItem())
+                if node is not None:
+                    node.setSelected(True)
         finally:
             self.tree.blockSignals(False)
+
+    def _find_highlight_node(self, item: QTreeWidgetItem) -> QTreeWidgetItem | None:
+        for index in range(item.childCount()):
+            child = item.child(index)
+            if (child.data(0, ROLE_KIND) == KIND_HIGHLIGHT
+                    and str(child.data(0, ROLE_ID)) == self._active_group_id):
+                return child
+            found = self._find_highlight_node(child)
+            if found is not None:
+                return found
+        return None
 
     def _walk_select(self, item: QTreeWidgetItem, selected: set[Ref]) -> None:
         for index in range(item.childCount()):

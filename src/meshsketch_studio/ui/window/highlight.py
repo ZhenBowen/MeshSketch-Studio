@@ -239,7 +239,9 @@ class HighlightMixin:
         return next((g for g in layout.highlights if g.id == group_id), None)
     def _on_highlight_group_selected(self, group_id: str) -> None:
         """Selecting a group node puts the canvas into highlight picking."""
-        self._active_highlight_group = group_id or ""
+        group = self._group(group_id) if group_id else None
+        self._active_highlight_group = group.id if group is not None else ""
+        self.project_panel.set_active_highlight_group(self._active_highlight_group)
         tool = self.view.tools.tools.get("highlight")
         if group_id:
             if tool is not None:

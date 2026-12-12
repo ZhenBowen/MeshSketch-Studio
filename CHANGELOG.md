@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Flow walk-through fixes
+
+Walking the real user flows end to end (new figure, highlight-group
+lifecycle, shape-owned group, undo/redo and layouts, shrinking a grid,
+deleting a mesh, export, two layouts) turned up three defects:
+
+- A shape drawn on the canvas with the rectangle tool landed on the
+  background layer instead of the component layer, because the tool pinned
+  the lowest layer and overrode the document's rule. Annotations had the
+  same problem. Both now let the document route the object.
+- Rebuilding the project tree lost the selection of the active highlight
+  group, so the tree and the properties panel disagreed about what was being
+  edited. The node now stays selected across rebuilds.
+- Switching layouts kept the previous layout's highlight group active.
+
+`tests/gui/test_scenarios.py` drives these flows the way a person would, so a
+break in the wiring between tree, panel and canvas shows up there.
+
+### Tests
+
+- 185 passing (was 177).
+
 ### Batch 5 — structural refactor
 
 - `ui/main_window.py` went from 2210 lines to 300. The behaviour is split into

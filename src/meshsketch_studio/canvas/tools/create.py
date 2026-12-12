@@ -61,7 +61,7 @@ class CreateShapeTool(CanvasTool):
         document = self.document
         if document is None:
             return
-        shape.layer_id = document.default_layer().id
+        # Let the document route the shape to the layer meant for components.
         document.add_shape(shape)
         self.view.set_selection([Ref.shape(shape.id)])
 
