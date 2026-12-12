@@ -7,7 +7,7 @@ Platform: Windows, offscreen Qt platform for automated GUI tests
 ## Result
 
 ```
-195 passed
+207 passed
 ```
 
 Command:
@@ -20,8 +20,9 @@ Command:
 
 | Area | Tests | Evidence |
 | --- | --- | --- |
+| Stacking order | 9 | default order, one step, front/back, no-op at the ends, names and positions, new objects, stale entries, round-trip, clone, project file |
 | Coverage | 10 | cells touched by a shape, boundary contact, rotation, open shapes |
-| User flows | 12 | end-to-end: build a figure, highlight-group lifecycle, shape-owned group, undo/redo and layouts, shrinking a grid, deleting a mesh, export, two layouts, export shows the highlights, one refresh per commit with no stray window, drag does not snap to itself, tree keeps its open nodes |
+| User flows | 15 | end-to-end: build a figure, highlight-group lifecycle, shape-owned group, undo/redo and layouts, shrinking a grid, deleting a mesh, export, two layouts, export shows the highlights, one refresh per commit with no stray window, drag does not snap to itself, tree keeps its open nodes, shape raised above a highlight, end of the stacking order reported, stacking commands in every node menu |
 | Highlight rules | 9 | new module: cell boundaries, toggling, hover resolution, numbering |
 | Math utilities | 4 | Vec2, rotation, distances, polygon helpers, circle sampling, snapping |
 | Structured mesh | 13 | A09 counts 300/336/635, count change 30×10→341/640, square invariant, rect mode A10, plate solving, refinement-safe hit test, triangles |

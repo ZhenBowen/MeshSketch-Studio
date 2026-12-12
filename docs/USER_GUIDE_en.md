@@ -15,8 +15,8 @@ environment check.
 
 - Top-left: **Project** tree with meshes, geometry and annotations. Double-click
   an item to select and zoom to it.
-- Bottom-left: **Layers**. Six independent flags per layer: visibility,
-  edit-lock, selectability, opacity, order and export inclusion.
+- Bottom-left: **Layers**. Independent flags per layer: visibility, edit-lock,
+  selectability, opacity and export inclusion.
 - Right: **Properties** for the current selection; edits are undoable.
 - Centre: canvas. Wheel zooms at the cursor, right-drag pans, right-click opens
   a context menu.
@@ -24,6 +24,19 @@ environment check.
 `Ctrl+K` opens the command palette, `Tab` toggles canvas-only mode and
 `Ctrl+Shift+R` restores the default layout. `View → Workspace presets` offers
 COMSOL-style, full, mesh-focus, publication, canvas-only and dual-screen layouts.
+
+### What covers what
+
+Every object (mesh, shape, highlight group, annotation) sits in one
+bottom-to-top sequence; the default is meshes, then shapes, then highlight
+groups, then annotations. Right-click a concrete node in the project tree for
+**Raise one level**, **Lower one level**, **Bring to front** and **Send to
+back**; only that object moves. Asking for an end it is already at changes
+nothing and says so. The order is saved with the project and can be undone and
+redone.
+
+Layers decide visibility, lock, selectability, opacity and export; they no
+longer decide occlusion.
 
 ## Meshes
 

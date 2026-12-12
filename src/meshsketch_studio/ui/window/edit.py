@@ -79,6 +79,35 @@ class EditMixin:
         for mesh in layout.meshes:
             refs.add(Ref.mesh(mesh.id))
         self.view.set_selection(refs)
+    def _on_stack_action(self, action: str, key: str) -> None:
+        """Move one object in the stacking order (right-click in the tree).
+
+        The stacking order is one sequence over every object, so a shape can
+        be put above a highlight or a mesh even though they are on different
+        layers.  When the object is already where the command would put it,
+        nothing changes and the user is told.
+        """
+        layout = self.view.document
+        if layout is None or action not in ("up", "down", "top", "bottom"):
+            return
+        self.view.begin_edit()
+        if not layout.stack_move(key, action):
+            self.view.cancel_edit()
+            at_top = action in ("up", "top")
+            QMessageBox.information(
+                self, self.tr("dialog.stack"),
+                self.tr("message.already_top" if at_top else "message.already_bottom"),
+            )
+            return
+        self.view.commit_edit("Reorder")
+        self.view.viewport().update()
+        self._refresh_all()
+        index, total = layout.stack_position(key)
+        self.statusBar().showMessage(
+            self.tr("status.stack_moved", name=layout.stack_name(key),
+                    index=index + 1, total=total),
+            3000,
+        )
     def _selected_objects(self) -> tuple[list[Shape], list[Mesh], list]:
         if self.view.document is None:
             return [], [], []

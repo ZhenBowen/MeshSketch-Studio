@@ -331,20 +331,6 @@ class HighlightMixin:
     def _on_shape_action(self, action: str, shape_id: str) -> None:
         if action == "new_highlight":
             self._new_highlight_group(shape_id)
-            return
-        layout = self.view.document
-        shape = layout.shape(shape_id) if layout is not None else None
-        if shape is None:
-            return
-        self.view.begin_edit()
-        if action == "to_top":
-            layout.shapes.remove(shape)
-            layout.shapes.append(shape)
-        elif action == "to_bottom":
-            layout.shapes.remove(shape)
-            layout.shapes.insert(0, shape)
-        self.view.commit_edit("Reorder")
-        self._refresh_all()
     def _on_selection_set_action(self, action: str, set_id: str) -> None:
         layout = self.view.document
         if layout is None:

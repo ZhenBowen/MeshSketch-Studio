@@ -94,6 +94,7 @@ class ProjectPanel(QDockWidget):
     highlightAction = Signal(str, str)      # (action, group id)
     selectionSetAction = Signal(str, str)   # (action, set id)
     shapeAction = Signal(str, str)          # (action, shape id)
+    stackAction = Signal(str, str)          # (up | down | top | bottom, "<kind>:<id>")
     categoryAction = Signal(str, str)       # (action, category)
 
     def __init__(self, view: CanvasView, tr, parent=None) -> None:
@@ -419,8 +420,14 @@ class ProjectPanel(QDockWidget):
     # ------------------------------------------------------------------
     def _context_menu(self, position) -> None:
         item = self.tree.itemAt(position)
+        menu = self._build_context_menu(item)
+        if menu is not None and not menu.isEmpty():
+            menu.exec(self.tree.viewport().mapToGlobal(position))
+
+    def _build_context_menu(self, item: QTreeWidgetItem | None) -> QMenu | None:
+        """The menu for one node, without showing it."""
         if item is None:
-            return
+            return None
         menu = QMenu(self)
         kind = item.data(0, ROLE_KIND)
         node_id = str(item.data(0, ROLE_ID) or "")
@@ -446,6 +453,8 @@ class ProjectPanel(QDockWidget):
             if group is not None and group.kind != "shape":
                 menu.addAction(self.tr("action.highlight_clear"),
                                lambda: self.highlightAction.emit("clear", group_id))
+            menu.addSeparator()
+            self._add_stack_actions(menu, f"highlight:{group_id}")
             menu.addSeparator()
             menu.addAction(self.tr("action.highlight_delete"),
                            lambda: self.highlightAction.emit("delete", group_id))
@@ -481,16 +490,30 @@ class ProjectPanel(QDockWidget):
                     menu.addAction(self.tr("action.highlight_new"),
                                    lambda: self.shapeAction.emit("new_highlight", ref.shape_id))
                     menu.addSeparator()
-                    menu.addAction(self.tr("action.to_top"),
-                                   lambda: self.shapeAction.emit("to_top", ref.shape_id))
-                    menu.addAction(self.tr("action.to_bottom"),
-                                   lambda: self.shapeAction.emit("to_bottom", ref.shape_id))
+                self._add_stack_actions(menu, self._stack_key(ref))
                 menu.addSeparator()
                 menu.addAction(self.tr("action.delete"),
                                lambda: self.deleteRequested.emit([ref]))
 
-        if not menu.isEmpty():
-            menu.exec(self.tree.viewport().mapToGlobal(position))
+        return menu
+
+    @staticmethod
+    def _stack_key(ref: Ref) -> str:
+        """The stacking-order key of the object a node stands for."""
+        if ref.kind == "shape":
+            return f"shape:{ref.shape_id}"
+        if ref.kind == "annotation":
+            return f"annotation:{ref.annotation_id}"
+        return f"mesh:{ref.mesh_id}"
+
+    def _add_stack_actions(self, menu: QMenu, key: str) -> None:
+        """The four stacking commands for one object, lowest step first."""
+        for action, name in (("up", "action.stack_up"), ("down", "action.stack_down"),
+                             ("top", "action.stack_top"), ("bottom", "action.stack_bottom")):
+            menu.addAction(
+                self.tr(name),
+                lambda _checked=False, a=action, k=key: self.stackAction.emit(a, k),
+            )
 
     def _group(self, group_id: str) -> HighlightGroup | None:
         document = self.view.document

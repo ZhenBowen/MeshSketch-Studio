@@ -35,9 +35,13 @@ services: settings, i18n, persistence, export, DXF, paths
   demand and are O(1) for hit testing.
 - **Snapshot undo**: `UndoStack` stores before/after JSON-compatible dicts of the
   active layout. Operations are cheap because the model is compact.
-- **Layers are independent**: visibility, edit lock, selectability, opacity,
-  stacking order and export participation are separate flags. The canvas honours
-  each flag independently (opaque shapes never hide grid hits).
+- **Layers are independent**: visibility, edit lock, selectability, opacity and
+  export participation are separate flags. The canvas honours each flag
+  independently (opaque shapes never hide grid hits).
+- **Stacking order is global**: every mesh, shape, highlight group and
+  annotation sits in one bottom-to-top sequence (`Layout.stack`) that the
+  renderer and the export paint in. Layers do not decide occlusion, so a
+  shape can be put above a highlight although they are on different layers.
 
 ## Coordinate changes for shapes
 

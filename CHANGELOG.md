@@ -2,6 +2,33 @@
 
 ## [Unreleased]
 
+### Fixes from the 2026-12-13 review (what covers what)
+
+- **Layer order never changed what covered what.** The renderer painted in a
+  fixed order (meshes, then shapes, then highlights, then annotations), so a
+  highlight always covered the shape under it and "bring to front" only worked
+  between shapes. Every object (mesh, shape, highlight group, annotation) is
+  now in one stacking sequence that the renderer and the export paint from
+  bottom to top. A rectangle can be put above a highlight or a mesh.
+- **Right-click a node in the project tree** for 向上移一层 / 向下移一层 /
+  置于顶层 / 置于底层. Only that object moves. Asking for an end it is already
+  at changes nothing and says so (该对象已置于顶层 / 该对象已置于底层).
+- **The order is stored in the project file** and is undone and redone like
+  any other edit. A newly added object goes directly above the highest object
+  of its own kind, so adding something never disturbs the order of what is
+  already there.
+- Layers no longer decide occlusion. They still decide visibility, edit lock,
+  selectability, opacity and export. Hit testing is unchanged: a shape still
+  never blocks picking the grid under it.
+
+### Tests
+
+- 207 passing (was 195). New: nine unit tests for the stacking order and three
+  user flows (a shape raised above a highlight is painted above it and stays
+  that way through undo, redo and a save; an object already at an end is
+  reported and no undo step is added; every concrete tree node offers the four
+  commands).
+
 ### Fixes from the 2026-12-13 review (left column)
 
 - **The layers dock spanned two columns.** It was split off the project dock

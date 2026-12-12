@@ -518,3 +518,180 @@ def test_flow_l_tree_keeps_its_open_nodes(window) -> None:
     root = tree.topLevelItem(1)
     assert root.isExpanded()
     assert root.child(0).isExpanded()          # meshes
+
+
+# ---------------------------------------------------------------------------
+# Flow M: a shape can be put above a highlight
+# ---------------------------------------------------------------------------
+def _cell_pixel(window, mesh, i: int, j: int) -> str:
+    """The colour the renderer paints at the centre of one cell."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    centre = mesh.cell_center_world(i, j)
+    image = QImage(41, 41, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(QColor("#FFFFFF"))
+    painter = QPainter(image)
+    try:
+        # one pixel per millimetre, with the cell centre on the centre pixel
+        painter.translate(20 - centre.x, 20 - centre.y)
+        rect = QRectF(centre.x - 20, centre.y - 20, 40, 40)
+        window.view.renderer.draw(painter, rect, scale=1.0, export_mode=True,
+                                  include_highlights=True, include_selection=False)
+    finally:
+        painter.end()
+    return image.pixelColor(20, 20).name()
+
+
+def test_flow_m_a_shape_can_be_put_above_a_highlight(window, tmp_path) -> None:
+    window._new_mesh()
+    layout = window.view.document
+    mesh = layout.meshes[0]
+    shape = draw_rect(window, Vec2(40, 40), Vec2(140, 100))
+    shape.style.fill_enabled = True
+    shape.style.fill_color = "#00FF00"
+    shape.style.fill_opacity = 1.0
+    window._on_category_action("new_highlight", "")
+    group = layout.highlights[0]
+    group.color = "#FF0000"
+    window.view.begin_edit()
+    group.refs.append(Ref.cell(mesh.id, 3, 3))
+    window.view.commit_edit("mark")
+    window._on_highlight_group_selected("")
+    key = f"shape:{shape.id}"
+
+    # 1. by default the highlight is painted over the shape
+    assert _cell_pixel(window, mesh, 3, 3) != "#00ff00"
+
+    # 2. "bring to front" puts the shape above it, whatever layer each is on
+    window.project_panel.stackAction.emit("top", key)
+    assert window.view.document.stack_order()[-1] == key
+    assert _cell_pixel(window, mesh, 3, 3) == "#00ff00"
+
+    # 3. one step down puts it back under the highlight
+    window.project_panel.stackAction.emit("down", key)
+    assert window.view.document.stack_order()[-2] == key
+    assert _cell_pixel(window, mesh, 3, 3) != "#00ff00"
+
+    # 4. undo and redo both move it
+    window._undo()
+    assert _cell_pixel(window, mesh, 3, 3) == "#00ff00"
+    window._redo()
+    assert _cell_pixel(window, mesh, 3, 3) != "#00ff00"
+
+    # 5. the order is stored in the project file
+    window.project_panel.stackAction.emit("top", key)
+    path = tmp_path / "flow_m.msketch"
+    window.current_path = path
+    window._save()
+    reopened = persistence.load_project(path).project.active_layout
+    assert reopened.stack_order()[-1] == key
+
+
+# ---------------------------------------------------------------------------
+# Flow N: an object that is already at the end is reported, not moved
+# ---------------------------------------------------------------------------
+def test_flow_n_already_at_the_end_is_reported(window, monkeypatch) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    window._new_mesh()
+    layout = window.view.document
+    shape = draw_rect(window, Vec2(40, 40), Vec2(140, 100))
+    window._on_category_action("new_highlight", "")
+    window._on_highlight_group_selected("")
+    key = f"shape:{shape.id}"
+    popups: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information",
+                        lambda *args, **kwargs: popups.append(args[2]))
+    steps = window.view.undo_stack.count
+
+    # 1. bringing it to the front is one undoable step and says nothing
+    window.project_panel.stackAction.emit("top", key)
+    assert popups == []
+    assert window.view.undo_stack.count == steps + 1
+
+    # 2. asking again changes nothing and says so
+    window.project_panel.stackAction.emit("top", key)
+    assert popups == ["该对象已置于顶层。"]
+    window.project_panel.stackAction.emit("up", key)
+    assert popups[-1] == "该对象已置于顶层。"
+    assert window.view.undo_stack.count == steps + 1
+
+    # 3. two steps down reach the bottom; a third is refused
+    window.project_panel.stackAction.emit("down", key)
+    window.project_panel.stackAction.emit("down", key)
+    assert window.view.document.stack_order()[0] == key
+    assert window.view.undo_stack.count == steps + 3
+    window.project_panel.stackAction.emit("down", key)
+    assert popups[-1] == "该对象已置于底层。"
+    window.project_panel.stackAction.emit("bottom", key)
+    assert popups[-1] == "该对象已置于底层。"
+    assert window.view.undo_stack.count == steps + 3
+
+
+# ---------------------------------------------------------------------------
+# Flow O: every concrete node in the tree offers the four stacking commands
+# ---------------------------------------------------------------------------
+def test_flow_o_tree_menu_offers_the_stacking_commands(window) -> None:
+    from meshsketch_studio.core.document import Annotation
+    from meshsketch_studio.ui.panels.project_panel import (
+        KIND_HIGHLIGHT, KIND_REF, ROLE_ID, ROLE_KIND, ROLE_REF,
+    )
+
+    window._new_mesh()
+    layout = window.view.document
+    mesh = layout.meshes[0]
+    shape = draw_rect(window, Vec2(40, 40), Vec2(140, 100))
+    window._on_shape_action("new_highlight", shape.id)
+    window._on_category_action("new_highlight", "")
+    window._on_highlight_group_selected("")
+    window.view.begin_edit()
+    layout.add_annotation(Annotation(kind="text", text="注"))
+    window.view.commit_edit("Add annotation")
+    window._refresh_all()
+    tree = window.project_panel.tree
+    tree.expandAll()
+
+
+    def find(kind, predicate):
+        def walk(item):
+            for index in range(item.childCount()):
+                child = item.child(index)
+                if child.data(0, ROLE_KIND) == kind and predicate(child):
+                    return child
+                found = walk(child)
+                if found is not None:
+                    return found
+            return None
+        return walk(tree.invisibleRootItem())
+
+    def menu_for(item) -> list[str]:
+        menu = window.project_panel._build_context_menu(item)
+        return [action.text() for action in menu.actions() if not action.isSeparator()]
+
+    commands = [window.tr(key) for key in
+                ("action.stack_up", "action.stack_down", "action.stack_top", "action.stack_bottom")]
+
+    # a mesh node
+    mesh_item = find(KIND_REF, lambda item: item.data(0, ROLE_REF) == Ref.mesh(mesh.id))
+    assert menu_for(mesh_item) == commands + [window.tr("action.delete")]
+
+    # a shape node: the highlight command first, then the four
+    shape_item = find(KIND_REF, lambda item: item.data(0, ROLE_REF) == Ref.shape(shape.id))
+    assert menu_for(shape_item) == [window.tr("action.highlight_new")] + commands + [
+        window.tr("action.delete")]
+
+    # an annotation node
+    annotation_item = find(KIND_REF, lambda item: item.data(0, ROLE_REF).kind == "annotation")
+    assert menu_for(annotation_item) == commands + [window.tr("action.delete")]
+
+    # a highlight group node, of either kind
+    for group in layout.highlights:
+        group_item = find(KIND_HIGHLIGHT, lambda item, g=group: str(item.data(0, ROLE_ID)) == g.id)
+        texts = menu_for(group_item)
+        assert texts[-5:-1] == commands
+        assert texts[-1] == window.tr("action.highlight_delete")
+
+    # a category node does not get them
+    category = find("category", lambda item: str(item.data(0, ROLE_ID)) == "meshes")
+    assert not set(commands) & set(menu_for(category))

@@ -109,6 +109,7 @@ class MainWindow(ActionsMixin, DocumentMixin, EditMixin, HighlightMixin,
         self.project_panel.highlightAction.connect(self._on_highlight_action)
         self.project_panel.selectionSetAction.connect(self._on_selection_set_action)
         self.project_panel.shapeAction.connect(self._on_shape_action)
+        self.project_panel.stackAction.connect(self._on_stack_action)
         self.project_panel.categoryAction.connect(self._on_category_action)
 
         # -- autosave ----------------------------------------------------

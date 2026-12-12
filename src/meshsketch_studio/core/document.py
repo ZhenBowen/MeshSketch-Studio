@@ -353,6 +353,11 @@ class Layout:
     groups: list[Group] = field(default_factory=list)
     camera: Camera = field(default_factory=Camera)
     description: str = ""
+    # Stacking order of every drawable object, bottom to top, as
+    # "<kind>:<id>" keys (mesh / shape / highlight / annotation).  An empty
+    # list means "no explicit order yet" and yields the default: meshes, then
+    # shapes, then highlights, then annotations.
+    stack: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -439,6 +444,108 @@ class Layout:
         annotation.layer_id = annotation.layer_id or self.layer_for("annotation").id
         self.annotations.append(annotation)
         return annotation
+
+    # -- stacking order ----------------------------------------------
+    # Layers decide what is visible, locked, selectable, how opaque and
+    # whether it exports.  What covers what is decided here instead: one
+    # sequence over every object, whatever layer it is on.
+    STACK_KINDS = ("mesh", "shape", "highlight", "annotation")
+
+    def _default_stack_keys(self) -> list[str]:
+        """Every live object's key, in the default order."""
+        return (
+            [f"mesh:{m.id}" for m in self.meshes]
+            + [f"shape:{s.id}" for s in self.shapes]
+            + [f"highlight:{g.id}" for g in self.highlights]
+            + [f"annotation:{a.id}" for a in self.annotations]
+        )
+
+    def stack_order(self) -> list[str]:
+        """The stacking order, bottom to top, with every live object in it once.
+
+        Entries in ``stack`` that no longer name a live object are dropped.  An
+        object that is not in ``stack`` yet goes directly above the highest
+        object of its own kind (at the bottom when there is none), so adding
+        an object never changes the order of the objects already there.
+        """
+        live = set(self._default_stack_keys())
+        order: list[str] = []
+        seen: set[str] = set()
+        for key in self.stack:
+            if key in live and key not in seen:
+                seen.add(key)
+                order.append(key)
+        for key in self._default_stack_keys():
+            if key in seen:
+                continue
+            kind = key.split(":", 1)[0]
+            prefix = kind + ":"
+            position = -1
+            for index in range(len(order) - 1, -1, -1):
+                if order[index].startswith(prefix):
+                    position = index
+                    break
+            if position < 0:
+                # First object of its kind: it goes above the kinds that are
+                # below it by default (a first mesh under any shape), never
+                # above the kinds that are above it.
+                lower = set(self.STACK_KINDS[:self.STACK_KINDS.index(kind) + 1])
+                for index in range(len(order) - 1, -1, -1):
+                    if order[index].split(":", 1)[0] in lower:
+                        position = index
+                        break
+            order.insert(position + 1, key)
+            seen.add(key)
+        return order
+
+    def stack_position(self, key: str) -> tuple[int, int]:
+        """``(index from the bottom, total)`` for *key*; ``(-1, total)`` if unknown."""
+        order = self.stack_order()
+        return (order.index(key) if key in order else -1, len(order))
+
+    def stack_name(self, key: str) -> str:
+        """A display name for the object *key* names."""
+        kind, _, object_id = key.partition(":")
+        if kind == "mesh":
+            mesh = self.mesh(object_id)
+            return mesh.name if mesh else key
+        if kind == "shape":
+            shape = self.shape(object_id)
+            return shape.name if shape else key
+        if kind == "highlight":
+            group = next((g for g in self.highlights if g.id == object_id), None)
+            return group.name if group else key
+        if kind == "annotation":
+            annotation = self.annotation(object_id)
+            return annotation.text or annotation.kind if annotation else key
+        return key
+
+    def stack_move(self, key: str, where: str) -> bool:
+        """Move one object in the stacking order; ``False`` if it is already there.
+
+        ``where`` is ``up`` (one step towards the top), ``down`` (one step
+        towards the bottom), ``top`` or ``bottom``.  Only *key* moves.
+        """
+        order = self.stack_order()
+        if key not in order:
+            return False
+        index = order.index(key)
+        if where == "up":
+            target = min(index + 1, len(order) - 1)
+        elif where == "down":
+            target = max(index - 1, 0)
+        elif where == "top":
+            target = len(order) - 1
+        elif where == "bottom":
+            target = 0
+        else:
+            return False
+        if target == index:
+            return False
+        order.pop(index)
+        order.insert(target, key)
+        self.stack = order
+        return True
 
     # -- groups -------------------------------------------------------
     def group(self, group_id: str) -> Group | None:
@@ -1053,6 +1160,23 @@ class Layout:
         for sset in copy_layout.selection_sets:
             sset.id = new_id("ss_")
             sset.refs = [r for r in (remap(ref) for ref in sset.refs) if r is not None]
+
+        # Every id in the clone is new, so the stacking order has to follow.
+        # Highlight ids are regenerated above, one per group, in list order.
+        id_map = {**mesh_map, **shape_map, **annotation_map}
+        for old_group, new_group in zip(self.highlights, copy_layout.highlights):
+            id_map[old_group.id] = new_group.id
+
+        def remap_key(key: str) -> str | None:
+            kind, _, object_id = key.partition(":")
+            new_id = id_map.get(object_id)
+            return f"{kind}:{new_id}" if new_id else None
+
+        copy_layout.stack = [
+            remapped
+            for remapped in (remap_key(key) for key in copy_layout.stack)
+            if remapped is not None
+        ]
         return copy_layout
 
     def to_dict(self) -> dict:
@@ -1068,6 +1192,7 @@ class Layout:
             "selection_sets": [s.to_dict() for s in self.selection_sets],
             "groups": [g.to_dict() for g in self.groups],
             "camera": self.camera.to_dict(),
+            "stack": list(self.stack),
         }
 
     @classmethod
@@ -1082,6 +1207,8 @@ class Layout:
         layout.selection_sets = [SelectionSet.from_dict(item) for item in data.get("selection_sets", [])]
         layout.groups = [Group.from_dict(item) for item in data.get("groups", [])]
         layout.camera = Camera.from_dict(data.get("camera"))
+        stack = data.get("stack")
+        layout.stack = [str(key) for key in stack] if isinstance(stack, list) else []
         if not layout.layers:
             layout.layers = [
                 Layer(name=name, order=order, role=role)

@@ -31,6 +31,15 @@
   temporary artefacts are git-ignored. Shipped user data uses the per-user
   application data directory.
 
+- **One global stacking order instead of layer order.** The renderer used to
+  paint by kind (meshes, shapes, highlights, annotations), so the layer panel's
+  order had no visible effect and a highlight always covered the shape under it.
+  The user needs a rectangle to be able to sit above a highlight, which layers
+  cannot express because the two are on different layers. The order is one list
+  of `"<kind>:<id>"` keys in the layout, saved with the project, edited from the
+  tree's context menu. Layers keep visibility, lock, selectability, opacity and
+  export. Picking is untouched: a shape still never blocks grid hits.
+
 ## Milestone policy
 
 Each phase ends with: compile check, unit/GUI tests, documentation update, commit

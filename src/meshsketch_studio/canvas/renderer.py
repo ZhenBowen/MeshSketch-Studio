@@ -94,25 +94,69 @@ class DocumentRenderer:
         """Paint the document.
 
         The ``include_*`` switches are the EXP-02 content toggles; they only
-        affect what is drawn and never change the model.
+        affect what is drawn and never change the model.  Objects are painted
+        in the document's stacking order, bottom to top, whatever their kind
+        or layer; the selection overlay always goes last.
         """
         self.state.scale = max(scale, 1e-6)
         self.state.export_mode = export_mode
         painter.save()
         if export_mode:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        if include_meshes:
-            self._draw_meshes(painter, world_rect, include_nodes, include_numbering)
-        if include_shapes:
-            self._draw_shapes(painter, world_rect, include_markers)
-        if include_highlights:
-            self._draw_highlights(painter, world_rect)
-        if include_annotations:
-            self._draw_annotations(painter, world_rect,
-                                   include_highlights=include_highlights)
+        self._draw_objects(
+            painter, world_rect,
+            include_meshes=include_meshes,
+            include_nodes=include_nodes,
+            include_shapes=include_shapes,
+            include_numbering=include_numbering,
+            include_markers=include_markers,
+            include_highlights=include_highlights,
+            include_annotations=include_annotations,
+        )
         if include_selection and not export_mode:
             self._draw_selection(painter, world_rect, draw_handles)
         painter.restore()
+
+    def _draw_objects(
+        self,
+        painter: QPainter,
+        world_rect: QRectF,
+        include_meshes: bool = True,
+        include_nodes: bool = True,
+        include_shapes: bool = True,
+        include_numbering: bool = True,
+        include_markers: bool = True,
+        include_highlights: bool = False,
+        include_annotations: bool = True,
+        skip_magnifiers: bool = False,
+    ) -> None:
+        """Paint every object in the document's stacking order, bottom to top."""
+        export_mode = self.state.export_mode
+        highlighted_mesh_ids = {
+            mesh.id for mesh in self.layout.meshes
+            if self._mesh_visible(mesh, export_mode)
+        }
+        for key in self.layout.stack_order():
+            kind, _, object_id = key.partition(":")
+            if kind == "mesh":
+                mesh = self.layout.mesh(object_id)
+                if include_meshes and mesh is not None and self._mesh_visible(mesh, export_mode):
+                    self._draw_mesh(painter, mesh, world_rect, include_nodes, include_numbering)
+            elif kind == "shape":
+                shape = self.layout.shape(object_id)
+                if include_shapes and shape is not None and self._shape_visible(shape, export_mode):
+                    if not self._shape_culled(shape, world_rect):
+                        self._draw_shape(painter, shape, include_markers)
+            elif kind == "highlight":
+                group = next((g for g in self.layout.highlights if g.id == object_id), None)
+                if include_highlights and group is not None and self._highlight_visible(group, export_mode):
+                    self._draw_highlight_group(painter, group, highlighted_mesh_ids)
+            elif kind == "annotation":
+                annotation = self.layout.annotation(object_id)
+                if include_annotations and annotation is not None:
+                    self._draw_annotation_item(
+                        painter, annotation, world_rect, include_highlights, skip_magnifiers
+                    )
 
     # ------------------------------------------------------------------
     # Meshes
@@ -128,13 +172,6 @@ class DocumentRenderer:
         if export_mode and not layer.export_enabled:
             return False
         return True
-
-    def _draw_meshes(self, painter: QPainter, world_rect: QRectF,
-                     include_nodes: bool = True, include_numbering: bool = True) -> None:
-        for mesh in self.layout.meshes:
-            if not self._mesh_visible(mesh, self.state.export_mode):
-                continue
-            self._draw_mesh(painter, mesh, world_rect, include_nodes, include_numbering)
 
     def _draw_mesh(self, painter: QPainter, mesh: Mesh, world_rect: QRectF,
                    include_nodes: bool = True, include_numbering: bool = True) -> None:
@@ -386,20 +423,16 @@ class DocumentRenderer:
                     path.closeSubpath()
         return path
 
-    def _draw_shapes(self, painter: QPainter, world_rect: QRectF,
-                     include_markers: bool = True) -> None:
-        for shape in self.layout.shapes:
-            if not self._shape_visible(shape, self.state.export_mode):
-                continue
-            box = shape.bounding_box()
-            if (
-                box[2] < world_rect.left() - 2
-                or box[0] > world_rect.right() + 2
-                or box[3] < world_rect.top() - 2
-                or box[1] > world_rect.bottom() + 2
-            ):
-                continue
-            self._draw_shape(painter, shape, include_markers)
+    @staticmethod
+    def _shape_culled(shape: Shape, world_rect: QRectF) -> bool:
+        """True when the shape lies completely outside the painted rectangle."""
+        box = shape.bounding_box()
+        return (
+            box[2] < world_rect.left() - 2
+            or box[0] > world_rect.right() + 2
+            or box[3] < world_rect.top() - 2
+            or box[1] > world_rect.bottom() + 2
+        )
 
     def _draw_shape(self, painter: QPainter, shape: Shape, include_markers: bool = True) -> None:
         style = shape.style
@@ -540,8 +573,18 @@ class DocumentRenderer:
                 painter.drawPolygon(polygon)
         painter.restore()
 
-    def _draw_highlights(self, painter: QPainter, world_rect: QRectF) -> None:
-        """Paint every visible highlight group.
+    def _highlight_visible(self, group, export_mode: bool) -> bool:
+        if not group.visible:
+            return False
+        if group.kind == "shape":
+            shape = self.layout.shape(group.shape_id)
+            # A group owned by a hidden shape is hidden with it.
+            if shape is None or not self._shape_visible(shape, export_mode):
+                return False
+        return True
+
+    def _draw_highlight_group(self, painter: QPainter, group, visible_mesh_ids: set[str]) -> None:
+        """Paint one highlight group.
 
         A highlighted cell gets a filled interior while its four edges stay
         ordinary grid lines, and each of its corners gets an enlarged dot.
@@ -549,18 +592,6 @@ class DocumentRenderer:
         line or a single enlarged dot.  Overlapping groups stack, so a cell in
         two groups shows both colours.
         """
-        visible_mesh_ids = {m.id for m in self.layout.meshes if m.visible}
-        for group in self.layout.highlights:
-            if not group.visible:
-                continue
-            if group.kind == "shape":
-                shape = self.layout.shape(group.shape_id)
-                # A group owned by a hidden shape is hidden with it.
-                if shape is None or not self._shape_visible(shape, self.state.export_mode):
-                    continue
-            self._draw_highlight_group(painter, group, visible_mesh_ids)
-
-    def _draw_highlight_group(self, painter: QPainter, group, visible_mesh_ids: set[str]) -> None:
         scale = self.state.scale
         colour = group.color
         inset = 0.8 / scale
@@ -722,21 +753,21 @@ class DocumentRenderer:
     # ------------------------------------------------------------------
     # Annotations
     # ------------------------------------------------------------------
-    def _draw_annotations(self, painter: QPainter, world_rect: QRectF, include_highlights: bool = False, skip_magnifiers: bool = False) -> None:
-        for annotation in self.layout.annotations:
-            layer = self.layout.object_layer(annotation)
-            if not annotation.visible or not layer.visible:
-                continue
-            if self.state.export_mode and not layer.export_enabled:
-                continue
-            if skip_magnifiers and annotation.kind == "magnifier":
-                continue
-            painter.save()
-            painter.setOpacity(layer.opacity)
-            try:
-                self._draw_annotation(painter, annotation, world_rect, include_highlights)
-            finally:
-                painter.restore()
+    def _draw_annotation_item(self, painter: QPainter, annotation: Annotation, world_rect: QRectF,
+                              include_highlights: bool = False, skip_magnifiers: bool = False) -> None:
+        layer = self.layout.object_layer(annotation)
+        if not annotation.visible or not layer.visible:
+            return
+        if self.state.export_mode and not layer.export_enabled:
+            return
+        if skip_magnifiers and annotation.kind == "magnifier":
+            return
+        painter.save()
+        painter.setOpacity(layer.opacity)
+        try:
+            self._draw_annotation(painter, annotation, world_rect, include_highlights)
+        finally:
+            painter.restore()
 
     def _font(self, annotation: Annotation) -> QFont:
         font = QFont(annotation.style.font_family or "")
@@ -906,8 +937,8 @@ class DocumentRenderer:
         painter.restore()
 
     def _draw_content_only(self, painter: QPainter, world_rect: QRectF, include_highlights: bool) -> None:
-        self._draw_meshes(painter, world_rect)
-        self._draw_shapes(painter, world_rect)
-        if include_highlights:
-            self._draw_highlights(painter, world_rect)
-        self._draw_annotations(painter, world_rect, include_highlights, skip_magnifiers=True)
+        self._draw_objects(
+            painter, world_rect,
+            include_highlights=include_highlights,
+            skip_magnifiers=True,
+        )
