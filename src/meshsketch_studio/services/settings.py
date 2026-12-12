@@ -57,6 +57,10 @@ DEFAULTS: dict[str, Any] = {
     "advanced.diagnostics": False,
     "advanced.autosave_recovery": True,
     "layout.workspace_preset": "default",
+    # The dock arrangement, base64 of QMainWindow.saveState().  It is not in
+    # DEFAULTS before: Settings.set() drops keys it does not know, so the
+    # saved workspace was silently thrown away.
+    "layout.state_b64": "",
     "shortcuts": {},
 }
 

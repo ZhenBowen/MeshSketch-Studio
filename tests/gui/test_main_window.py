@@ -909,3 +909,40 @@ def test_tree_draws_a_guide_line_for_each_level(qtbot) -> None:
     qtbot.addWidget(plain)
     build(plain)
     assert guide_pixels(plain) == 0
+
+
+def test_workspace_is_restored_after_a_restart(tmp_path, qtbot) -> None:
+    """The dock arrangement is saved on close and comes back on the next start."""
+    from PySide6.QtWidgets import QApplication
+
+    settings = Settings(tmp_path / "settings.json")
+    settings.set("general.confirm_delete", False)
+    first = MainWindow(settings, Translator("zh"))
+    first.resize(1440, 900)
+    first.show()
+    qtbot.waitExposed(first)
+    assert first.layers_panel.isVisible()
+    first.layers_panel.hide()               # the user closes the layers dock
+    QApplication.processEvents()
+    first.view.mark_saved()
+    first.close()
+    assert settings.get("layout.state_b64"), "closing must store the arrangement"
+
+    second = MainWindow(settings, Translator("zh"))
+    second.resize(1440, 900)
+    second.show()
+    qtbot.waitExposed(second)
+    assert not second.layers_panel.isVisible()
+    assert second.project_panel.isVisible()
+    second.view.mark_saved()
+    second.close()
+
+    # with the preference off the default arrangement is used instead
+    settings.set("general.restore_workspace", False)
+    third = MainWindow(settings, Translator("zh"))
+    third.resize(1440, 900)
+    third.show()
+    qtbot.waitExposed(third)
+    assert third.layers_panel.isVisible()
+    third.view.mark_saved()
+    third.close()

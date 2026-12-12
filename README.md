@@ -6,7 +6,7 @@
 ![python](https://img.shields.io/badge/python-3.11-3776AB)
 ![Qt](https://img.shields.io/badge/PySide6-6.6-41CD52)
 ![platform](https://img.shields.io/badge/platform-Windows-0078D6)
-![tests](https://img.shields.io/badge/tests-185%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-208%20passing-brightgreen)
 ![offline](https://img.shields.io/badge/offline-no%20telemetry-555)
 
 **简体中文** · [English](docs/USER_GUIDE_en.md)
@@ -33,7 +33,11 @@
 - **图形专属高亮**。在图形上右键新建高亮组，它会自动把碰到的格子全部标出来，
   判定规则是"有任何接触就算"，图形一动就实时重算。
 - **高亮可以分组管理**。每个组有名字、颜色和开关，随时禁用、启用、改色、删除。
-- **出版级导出**。PNG / JPG / TIFF 带正确 DPI 和透明背景，PDF / SVG 是真正的矢量，
+- **谁盖住谁由你决定**。网格、图形、高亮组、标注排在同一条层次顺序里，
+  在项目树里右键某个节点就能上移一层、下移一层、置于顶层或置于底层；
+  顺序随工程保存，可以撤销。
+- **出版级导出**。导出对话框带实时预览，看到的就是写进文件的；
+  PNG / JPG / TIFF 带正确 DPI 和透明背景，PDF / SVG 是真正的矢量，
   CSV 分表导出节点、边、单元连接和图形，DXF 交换二维几何。
 
 ## 快速开始
@@ -44,7 +48,8 @@
 run.bat
 ```
 
-`run.bat` 从 `.local\python-path.txt` 或环境变量 `MESHSKETCH_PYTHON` 读取解释器路径。
+`run.bat` 从 `.local\python-path.txt` 或环境变量 `MESHSKETCH_PYTHON` 读取解释器路径，
+用不带控制台的 `pythonw.exe` 启动，所以不会再弹出一个终端窗口。
 也可以直接：
 
 ```bat
@@ -61,7 +66,8 @@ run.bat
 | 高亮几个格子 | 树里右键「高亮组」→「新建高亮组」，然后在画布上点格子；再点一次取消 |
 | 高亮图形盖住的格子 | 树里右键那个图形 →「新建高亮组」 |
 | 临时关掉一组高亮 | 树里右键那个高亮组 →「禁用」；再点一次「启用」 |
-| 导出 | 菜单「导出」，可分别选择是否显示网格、高亮、标注 |
+| 调整谁盖住谁 | 树里右键那个节点 →「向上移一层 / 向下移一层 / 置于顶层 / 置于底层」 |
+| 导出 | 菜单「导出」，预览里直接看到将写进文件的内容，可分别选择网格、高亮、标注 |
 
 ## 测试
 
@@ -69,7 +75,7 @@ run.bat
 "<你的 python 3.11>" -m pytest -q
 ```
 
-185 项测试，覆盖网格拓扑与正方形硬约束、几何数学、命中与穿透选择、撤销、
+208 项测试，覆盖网格拓扑与正方形硬约束、几何数学、命中与穿透选择、撤销、
 工程读写、导出尺寸与内容开关，以及按真实操作流程驱动的端到端用例。
 
 ## 代码结构

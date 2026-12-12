@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+### Launch, workspace and docs (2026-12-13)
+
+- **`run.bat` no longer leaves a terminal open.** It starts the windowless
+  interpreter (`pythonw.exe`, falling back to `python.exe`) and hands over with
+  `start`, so the console closes at once. Because nothing would print a
+  traceback in that mode, a start-up failure now shows a native message box
+  and an unhandled error shows a dialog and goes to the log file.
+- **`test.bat` ran a file that does not exist** (`tests/run_tests.py`); it now
+  runs `python -m pytest` and passes its arguments through.
+- **"Restore workspace" never worked.** `save_workspace()` wrote to a settings
+  key that `Settings.set()` does not accept, so the dock arrangement was
+  silently thrown away. It is stored now, and the `general.restore_workspace`
+  preference turns it off.
+- README: new screenshot of the current interface, stacking order in the
+  feature list and in the task table.
+
+### Tests
+
+- 208 passing (was 207): the dock arrangement survives a restart, and the
+  `restore_workspace` preference overrides it.
+
 ### Fixes from the 2026-12-13 review (what covers what)
 
 - **Layer order never changed what covered what.** The renderer painted in a

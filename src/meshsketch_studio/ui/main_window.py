@@ -155,7 +155,9 @@ class MainWindow(ActionsMixin, DocumentMixin, EditMixin, HighlightMixin,
         s.set("snap.angle_deg", float(view.settings.get("snap_angle_deg", 15.0)))
         s.set("undo.capacity", int(view.settings.get("undo_capacity", 100)))
     def _restore_workspace(self) -> None:
-        state = self.settings.get("layout.state_b64", "")
+        state = ""
+        if bool(self.settings.get("general.restore_workspace", True)):
+            state = self.settings.get("layout.state_b64", "")
         if state:
             try:
                 import base64
