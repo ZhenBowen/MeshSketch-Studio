@@ -70,6 +70,7 @@ QSplitter::handle:vertical { height: 1px; }
 QGroupBox { border: 1px solid #D6DEE8; border-radius: 4px; margin-top: 14px; padding-top: 6px; }
 QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 3px; color: #374151; }
 QLabel[hint="true"] { color: #6B7280; }
+QLabel[preview="true"] { background: #FFFFFF; border: 1px solid #D6DEE8; border-radius: 3px; color: #6B7280; }
 QTabWidget::pane { border: 1px solid #D6DEE8; background: #FFFFFF; }
 QTabBar::tab { background: #F2F5F9; padding: 5px 12px; border: 1px solid #D6DEE8; border-bottom: none; }
 QTabBar::tab:selected { background: #FFFFFF; }

@@ -40,7 +40,9 @@ class ExportOptions:
     margin_mm: float = 0.0
     physical_width_mm: float | None = None
     include_annotations: bool = True
-    include_highlights: bool = False
+    # Highlights are part of the drawing: an export that silently dropped them
+    # would not match what the canvas shows.
+    include_highlights: bool = True
     scale: float = 1.0
     # EXP-02 content switches; they only affect what is drawn.
     include_meshes: bool = True

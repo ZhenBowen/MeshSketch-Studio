@@ -41,3 +41,72 @@ def test_export_dialog_has_background_quality_and_antialias(qtbot) -> None:
     assert options["transparent"] is True
     assert options["jpeg_quality"] == 70
     assert options["antialias"] is False
+
+
+def test_export_dialog_defaults_to_the_desktop(qtbot) -> None:
+    """An export never lands in the user profile root by default."""
+    import os
+    from pathlib import Path
+
+    from PySide6.QtCore import QStandardPaths
+
+    from meshsketch_studio.ui.dialogs.export_dialog import default_export_path
+
+    dialog = ExportDialog(Translator("zh"))
+    qtbot.addWidget(dialog)
+    path = dialog.path_edit.text()
+    desktop = QStandardPaths.writableLocation(
+        QStandardPaths.StandardLocation.DesktopLocation
+    )
+    expected_dir = Path(desktop if desktop and os.path.isdir(desktop) else os.path.expanduser("~"))
+    assert Path(path).parent == expected_dir
+    assert path.endswith(".png")
+
+    # clearing the field and pressing OK still goes to the default location
+    dialog.path_edit.clear()
+    dialog.accept()
+    assert Path(dialog.path_edit.text()).parent == expected_dir
+    assert default_export_path(".png").endswith("meshsketch_export.png")
+
+
+def test_export_dialog_includes_highlights_by_default(qtbot) -> None:
+    dialog = ExportDialog(Translator("en"))
+    qtbot.addWidget(dialog)
+    assert dialog.content_checks["highlights"].isChecked()
+    assert dialog.options()["include_highlights"] is True
+
+
+def test_export_dialog_extension_follows_the_format(qtbot, tmp_path) -> None:
+    dialog = ExportDialog(Translator("en"))
+    qtbot.addWidget(dialog)
+    dialog.path_edit.setText(str(tmp_path / "figure.png"))
+    dialog.format_combo.setCurrentIndex(dialog.format_combo.findData("pdf"))
+    assert dialog.path_edit.text() == str(tmp_path / "figure.pdf")
+    # a name the user chose themselves keeps its extension
+    dialog.path_edit.setText(str(tmp_path / "figure.dat"))
+    dialog.format_combo.setCurrentIndex(dialog.format_combo.findData("svg"))
+    assert dialog.path_edit.text() == str(tmp_path / "figure.dat")
+
+
+def test_export_dialog_preview_follows_the_options(qtbot) -> None:
+    from PySide6.QtGui import QPixmap
+
+    calls: list[dict] = []
+
+    def preview(values: dict):
+        calls.append(values)
+        pixmap = QPixmap(40, 30)
+        pixmap.fill()
+        return pixmap
+
+    dialog = ExportDialog(Translator("en"), preview=preview)
+    qtbot.addWidget(dialog)
+    assert calls, "the preview is drawn when the dialog opens"
+    assert not dialog.preview_label.pixmap().isNull()
+
+    dialog.content_checks["highlights"].setChecked(False)
+    assert calls[-1]["include_highlights"] is False
+
+    # data formats have nothing to preview
+    dialog.format_combo.setCurrentIndex(dialog.format_combo.findData("csv"))
+    assert dialog.preview_label.pixmap().isNull()

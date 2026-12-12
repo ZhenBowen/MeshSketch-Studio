@@ -77,8 +77,11 @@ class PropertiesPanel(QDockWidget):
         self._updating = True
         old = self._content
         if old is not None:
+            # Hide the old content and let Qt delete it later.  It must stay a
+            # child of the host: setParent(None) would turn a visible widget
+            # into a top-level window, which flashes on screen for a frame.
             self._host_layout.removeWidget(old)
-            old.setParent(None)
+            old.hide()
             old.deleteLater()
         content = QWidget(self._host)
         outer = QVBoxLayout(content)

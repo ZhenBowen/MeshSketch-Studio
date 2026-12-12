@@ -84,6 +84,10 @@ class CanvasView(QGraphicsView):
         self.tools = ToolManager(self)
         self._edit_before: dict | None = None
         self._applying_undo = False
+        # True only while commit_edit pushes onto the history.  The push
+        # notifies the stack listeners, and the listeners must not raise a
+        # second documentChanged for the same commit.
+        self._committing = False
 
     # ------------------------------------------------------------------
     # Document lifecycle
@@ -141,6 +145,11 @@ class CanvasView(QGraphicsView):
     def _on_undo_changed(self) -> None:
         if self.document is None:
             return
+        if self._committing:
+            # commit_edit emits documentChanged once, itself, with the label.
+            # Emitting here as well would make every commit refresh the whole
+            # window twice.
+            return
         self.documentChanged.emit("")
         if not self._applying_undo:
             self.viewport().update()
@@ -160,7 +169,11 @@ class CanvasView(QGraphicsView):
         after = self.document.to_dict()
         if before == after:
             return False
-        self.undo_stack.push(before, after, label)
+        self._committing = True
+        try:
+            self.undo_stack.push(before, after, label)
+        finally:
+            self._committing = False
         self._prune_selection()
         self.documentChanged.emit(label)
         self.viewport().update()

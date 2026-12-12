@@ -26,6 +26,7 @@ from ...services.export import ExportOptions
 from ...services.export import export_document
 from ..dialogs.array_dialog import ArrayDialog
 from ..dialogs.export_dialog import ExportDialog
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QApplication
@@ -499,6 +500,75 @@ class EditMixin:
         )
         self.view.statusMessage.emit(text)
         QMessageBox.information(self, self.tr("action.measure"), text)
+    def _export_rect(self, values: dict):
+        """The world rectangle an export with *values* covers.
+
+        Returns the rectangle and the current viewport as ``(x0, y0, x1, y1)``,
+        the form ``compute_export_rect`` expects for both.
+        """
+        from ...services.export import compute_export_rect
+
+        viewport = self.view.mapToScene(self.view.viewport().rect()).boundingRect()
+        viewport_tuple = (
+            viewport.left(), viewport.top(), viewport.right(), viewport.bottom(),
+        )
+        mode = values["bounds"]
+        rect = compute_export_rect(
+            self.view.document, mode,
+            viewport_tuple if mode == "view" else None,
+            values.get("custom_bounds") if mode == "custom" else None,
+            self.view.selection_bounds() if mode == "selection" else None,
+            values["margin"],
+        )
+        return rect, viewport_tuple
+    def _export_preview(self, values: dict):
+        """A small rendering of exactly what the export will contain."""
+        from PySide6.QtGui import QImage, QPixmap
+
+        if self.view.document is None:
+            return None
+        rect, _viewport = self._export_rect(values)
+        if rect.width() <= 0 or rect.height() <= 0:
+            return None
+        width, height = 360, 240
+        scale = min(width / rect.width(), height / rect.height())
+        image = QImage(
+            max(1, round(rect.width() * scale)),
+            max(1, round(rect.height() * scale)),
+            QImage.Format.Format_ARGB32_Premultiplied,
+        )
+        painter = QPainter(image)
+        try:
+            if values["transparent"]:
+                self._fill_checker(painter, image.width(), image.height())
+            else:
+                image.fill(QColor(values["background"]))
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, values["antialias"])
+            painter.scale(scale, scale)
+            painter.translate(-rect.x(), -rect.y())
+            self.view.renderer.draw(
+                painter, rect, scale=scale, export_mode=True,
+                include_annotations=values["include_annotations"],
+                include_highlights=values["include_highlights"],
+                include_selection=False, draw_handles=False,
+                include_meshes=values["include_meshes"],
+                include_nodes=values["include_nodes"],
+                include_shapes=values["include_shapes"],
+                include_numbering=values["include_numbering"],
+                include_markers=values["include_markers"],
+            )
+        finally:
+            painter.end()
+        return QPixmap.fromImage(image)
+    @staticmethod
+    def _fill_checker(painter: QPainter, width: int, height: int, cell: int = 8) -> None:
+        """Checkerboard behind a transparent preview, so transparency is visible."""
+        painter.fillRect(0, 0, width, height, QColor("#FFFFFF"))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#E5E7EB"))
+        for y in range(0, height, cell):
+            for x in range((y // cell % 2) * cell, width, cell * 2):
+                painter.drawRect(x, y, cell, cell)
     def _export(self) -> None:
         if self.view.document is None:
             return
@@ -507,7 +577,7 @@ class EditMixin:
             "transparent": bool(self.settings.get("export.transparent", False)),
             "path": str(self.current_path.with_suffix("")) if self.current_path else "",
         }
-        dialog = ExportDialog(self.tr, defaults, self)
+        dialog = ExportDialog(self.tr, defaults, self, preview=self._export_preview)
         if dialog.exec() != ExportDialog.DialogCode.Accepted:
             return
         values = dialog.options()
@@ -532,6 +602,7 @@ class EditMixin:
             transparent=values["transparent"],
             background=values["background"],
             bounds_mode=values["bounds"],
+            custom_bounds=values["custom_bounds"],
             margin_mm=values["margin"],
             include_meshes=values["include_meshes"],
             include_nodes=values["include_nodes"],
@@ -545,19 +616,11 @@ class EditMixin:
         )
         self.settings.set("export.dpi", values["dpi"])
         self.settings.set("export.transparent", values["transparent"])
-        viewport = self.view.mapToScene(self.view.viewport().rect()).boundingRect()
-        viewport_tuple = (viewport.x(), viewport.y(), viewport.width(), viewport.height())
-        rect = None
         try:
-            from ...services.export import compute_export_rect
-
-            selection_box = self.view.selection_bounds()
-            rect = compute_export_rect(
-                self.view.document, options.bounds_mode,
-                viewport_tuple if options.bounds_mode == "view" else None,
-                values.get("custom_bounds") if options.bounds_mode == "custom" else None,
-                selection_box if options.bounds_mode == "selection" else None,
-            )
+            # The rectangle used for culling must be the one export_document
+            # uses for the image, margin included, or objects in the margin
+            # would be clipped away.
+            rect, viewport_tuple = self._export_rect(values)
             scale = max(options.dpi / 25.4, 1.0) if options.fmt in {"png", "jpg", "tiff"} else 96 / 25.4
 
             def paint(painter) -> None:
@@ -574,7 +637,10 @@ class EditMixin:
                     include_markers=options.include_markers,
                 )
 
-            result = export_document(self.view.document, options, paint, viewport_tuple)
+            result = export_document(
+                self.view.document, options, paint, viewport_tuple,
+                self.view.selection_bounds(),
+            )
         except Exception as exc:  # noqa: BLE001 - show all export errors
             log.exception("Export failed")
             QMessageBox.critical(self, self.tr("action.export"), str(exc))

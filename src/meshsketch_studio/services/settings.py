@@ -52,7 +52,7 @@ DEFAULTS: dict[str, Any] = {
     "export.transparent": False,
     "export.margin": 0.0,
     "export.include_annotations": True,
-    "export.include_highlights": False,
+    "export.include_highlights": True,
     "advanced.render_detail": 4.0,
     "advanced.diagnostics": False,
     "advanced.autosave_recovery": True,

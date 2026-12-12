@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+### Fixes from the 2026-12-13 review (export, flash, snapping)
+
+- **Export landed in the user profile root.** The default file is now
+  `Desktop\meshsketch_export.<ext>`; the path field shows it instead of
+  starting blank.
+- **The exported picture was not the picture on the canvas.** Permanent
+  highlights were switched off by default; they are now on, in the dialog,
+  in `ExportOptions` and in the settings. The dialog also shows a live
+  preview of exactly what the file will contain, and the file extension
+  follows the chosen format (a PDF is no longer written under a `.png` name).
+- **"Current view", "selection" and "custom" extents were computed
+  inconsistently** between the paint pass and the image size, and the margin
+  was ignored while culling. Both now use one rectangle.
+- **A window flashed for a frame on every refresh.** Rebuilding the properties
+  panel detached its old content with `setParent(None)`, which turns a visible
+  widget into a top-level window. It is now hidden and deleted in place. A
+  commit also raised `documentChanged` twice (once from the history listener,
+  once from `commit_edit`), so every edit refreshed the whole window twice;
+  it is raised once.
+- **Dragging a shape could snap to the shape itself.** The objects being moved
+  are now left out of the snap candidates. The mouse is still what gets
+  snapped, as before.
+
+### Tests
+
+- 192 passing (was 185). New flows: export contains the highlights and the
+  preview matches it; a drag refreshes once and opens no window; a drag
+  follows the mouse instead of snapping to the moving shape.
+
 ### README and screenshots
 
 - New `README.md` with a hero banner, a badge row, a real screenshot of the

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import os
+from typing import Callable
 
 from ...services.export import export_preset_options
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -13,6 +16,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -34,6 +38,8 @@ FORMAT_FILTERS = {
     "dxf": ("DXF drawing (*.dxf)", ".dxf"),
 }
 
+KNOWN_EXTENSIONS = {extension for _filter, extension in FORMAT_FILTERS.values()}
+
 # EXP-02 content switches: (key, default)
 CONTENT_SWITCHES = (
     ("meshes", True),
@@ -41,23 +47,66 @@ CONTENT_SWITCHES = (
     ("shapes", True),
     ("numbering", True),
     ("markers", True),
-    ("highlights", False),
+    # Highlights are part of the drawing, so they are exported unless the
+    # user says otherwise.
+    ("highlights", True),
     ("annotations", True),
 )
 
+PREVIEW_WIDTH = 360
+PREVIEW_HEIGHT = 240
+
+
+def default_export_path(extension: str) -> str:
+    """The file proposed when the user has not picked one: on the Desktop.
+
+    Falls back to the home directory when the Desktop cannot be located (a
+    stripped-down Windows profile, a session without a shell).
+    """
+    from PySide6.QtCore import QStandardPaths
+
+    desktop = QStandardPaths.writableLocation(
+        QStandardPaths.StandardLocation.DesktopLocation
+    )
+    if not desktop or not os.path.isdir(desktop):
+        desktop = os.path.expanduser("~")
+    return os.path.normpath(os.path.join(desktop, "meshsketch_export" + extension))
+
+
+def with_format_extension(path: str, extension: str) -> str:
+    """Give *path* the extension of the selected format.
+
+    A path without an extension gets one; a path that ends in one of the
+    known export extensions is switched over.  Any other extension is the
+    user's own choice and is left alone.
+    """
+    stem, current = os.path.splitext(path)
+    if not current or current.lower() in KNOWN_EXTENSIONS:
+        return stem + extension
+    return path
+
 
 class ExportDialog(QDialog):
-    def __init__(self, tr, defaults: dict | None = None, parent=None) -> None:
+    def __init__(self, tr, defaults: dict | None = None, parent=None,
+                 preview: Callable[[dict], QPixmap | None] | None = None) -> None:
         super().__init__(parent)
         self.tr = tr
         defaults = defaults or {}
+        self._preview_source = preview
         self.setWindowTitle(tr("dialog.export"))
         self.setModal(True)
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(520 if preview is None else 520 + PREVIEW_WIDTH + 32)
 
         root = QVBoxLayout(self)
+        columns = QHBoxLayout()
+        columns.setSpacing(16)
+        root.addLayout(columns)
+        left = QVBoxLayout()
+        columns.addLayout(left)
+        right = QVBoxLayout()
+        columns.addLayout(right)
         form = QFormLayout()
-        root.addLayout(form)
+        left.addLayout(form)
 
         self.preset_combo = QComboBox(self)
         self.preset_combo.addItem(tr("export.preset_custom"), "custom")
@@ -101,6 +150,7 @@ class ExportDialog(QDialog):
         form.addRow(tr("export.background"), self.background_combo)
 
         self.background_edit = QLineEdit(str(defaults.get("background", "#FFFFFF")), self)
+        self.background_edit.textChanged.connect(self._refresh_preview)
         form.addRow(tr("export.background_colour"), self.background_edit)
 
         self.antialias_check = QCheckBox(tr("export.antialias"), self)
@@ -121,6 +171,7 @@ class ExportDialog(QDialog):
             spin.setRange(-1e7, 1e7)
             spin.setDecimals(3)
             spin.setValue(value)
+            spin.valueChanged.connect(self._refresh_preview)
             self.custom_spins.append(spin)
             form.addRow(tr(label), spin)
 
@@ -128,23 +179,37 @@ class ExportDialog(QDialog):
         self.margin_spin.setRange(0.0, 1000.0)
         self.margin_spin.setDecimals(2)
         self.margin_spin.setValue(float(defaults.get("margin", 0.0)))
+        self.margin_spin.valueChanged.connect(self._refresh_preview)
         form.addRow(tr("export.margin"), self.margin_spin)
 
         # EXP-02: independent content switches.
-        root.addWidget(QLabel(tr("export.content"), self))
+        left.addWidget(QLabel(tr("export.content"), self))
         content = QGridLayout()
-        root.addLayout(content)
+        left.addLayout(content)
         self.content_checks: dict[str, QCheckBox] = {}
         for position, (key, default) in enumerate(CONTENT_SWITCHES):
             check = QCheckBox(tr(f"export.content.{key}"), self)
             check.setChecked(bool(defaults.get(f"include_{key}", default)))
+            check.toggled.connect(self._refresh_preview)
             self.content_checks[key] = check
             content.addWidget(check, position // 2, position % 2)
 
         self.note = QLabel("", self)
         self.note.setWordWrap(True)
         self.note.setProperty("hint", True)
-        root.addWidget(self.note)
+        left.addWidget(self.note)
+        left.addStretch(1)
+
+        # What the file will contain, drawn with the current settings.
+        right.addWidget(QLabel(tr("export.preview"), self))
+        self.preview_label = QLabel(self)
+        self.preview_label.setFixedSize(PREVIEW_WIDTH, PREVIEW_HEIGHT)
+        self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview_label.setFrameShape(QFrame.Shape.StyledPanel)
+        self.preview_label.setProperty("preview", True)
+        self.preview_label.setWordWrap(True)
+        right.addWidget(self.preview_label)
+        right.addStretch(1)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self
@@ -155,6 +220,11 @@ class ExportDialog(QDialog):
 
         self.format_combo.currentIndexChanged.connect(self._format_changed)
         self.bounds_combo.currentIndexChanged.connect(self._format_changed)
+        # Show where the file will go instead of leaving the field blank.
+        if not str(defaults.get("path", "")).strip():
+            self.path_edit.setText(
+                default_export_path(FORMAT_FILTERS[self.format_combo.currentData()][1])
+            )
         self._background_changed()
         self._format_changed()
 
@@ -174,6 +244,7 @@ class ExportDialog(QDialog):
     def _background_changed(self, *_args) -> None:
         mode = self.background_combo.currentData()
         self.background_edit.setEnabled(mode == "custom")
+        self._refresh_preview()
 
     def _format_changed(self, *_args) -> None:
         fmt = self.format_combo.currentData()
@@ -193,6 +264,34 @@ class ExportDialog(QDialog):
             self.note.setText(self.tr("export.note_vector"))
         else:
             self.note.setText(self.tr("export.note_raster"))
+        # The extension has to follow the format, or the file would hold PDF
+        # bytes under a .png name.
+        extension = FORMAT_FILTERS[fmt][1]
+        current = self.path_edit.text().strip() or default_export_path(extension)
+        self.path_edit.setText(with_format_extension(current, extension))
+        self._refresh_preview()
+
+    def _refresh_preview(self, *_args) -> None:
+        """Redraw the preview from the options as they stand right now."""
+        label = getattr(self, "preview_label", None)
+        if label is None:
+            return
+        fmt = self.format_combo.currentData()
+        if self._preview_source is None or fmt in ("csv", "dxf"):
+            label.setPixmap(QPixmap())
+            label.setText(self.tr("export.preview_none" if self._preview_source is None
+                                  else "export.preview_data"))
+            return
+        try:
+            pixmap = self._preview_source(self.options())
+        except Exception:  # noqa: BLE001 - a preview must never block an export
+            pixmap = None
+        if pixmap is None or pixmap.isNull():
+            label.setPixmap(QPixmap())
+            label.setText(self.tr("export.preview_none"))
+            return
+        label.setText("")
+        label.setPixmap(pixmap)
 
     def _browse(self) -> None:
         fmt = self.format_combo.currentData()
@@ -201,9 +300,7 @@ class ExportDialog(QDialog):
             self, self.tr("dialog.export"), self.path_edit.text(), file_filter
         )
         if path:
-            if not os.path.splitext(path)[1]:
-                path += extension
-            self.path_edit.setText(path)
+            self.path_edit.setText(with_format_extension(path, extension))
 
     def options(self) -> dict:
         background_mode = self.background_combo.currentData()
@@ -235,12 +332,10 @@ class ExportDialog(QDialog):
         return values
 
     def accept(self) -> None:  # noqa: D401 - Qt override
-        fmt = self.format_combo.currentData()
-        extension = FORMAT_FILTERS[fmt][1]
+        extension = FORMAT_FILTERS[self.format_combo.currentData()][1]
         path = self.path_edit.text().strip()
         if not path:
-            path = os.path.join(os.path.expanduser("~"), "meshsketch_export" + extension)
-        if not os.path.splitext(path)[1]:
-            path += extension
+            path = default_export_path(extension)
+        path = with_format_extension(path, extension)
         self.path_edit.setText(path)
         super().accept()

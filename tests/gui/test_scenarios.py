@@ -328,3 +328,140 @@ def test_flow_h_highlight_groups_do_not_leak_between_layouts(window) -> None:
     window._activate_layout(first)
     assert len(window.view.document.highlights) == 1
     assert window.view.document is first
+
+
+# ---------------------------------------------------------------------------
+# Flow I: the exported picture is the picture on the canvas
+# ---------------------------------------------------------------------------
+def _count_pixels(image, colour: str, tolerance: int = 40) -> int:
+    from PySide6.QtGui import QColor
+
+    target = QColor(colour)
+    count = 0
+    for y in range(0, image.height(), 2):
+        for x in range(0, image.width(), 2):
+            pixel = image.pixelColor(x, y)
+            if (abs(pixel.red() - target.red()) <= tolerance
+                    and abs(pixel.green() - target.green()) <= tolerance
+                    and abs(pixel.blue() - target.blue()) <= tolerance):
+                count += 1
+    return count
+
+
+def test_flow_i_export_shows_the_highlights(window, tmp_path) -> None:
+    from PySide6.QtGui import QImage
+
+    from meshsketch_studio.services.export import ExportOptions, export_document
+
+    window._new_mesh()
+    layout = window.view.document
+    mesh = layout.meshes[0]
+    window._on_category_action("new_highlight", "")
+    group = layout.highlights[0]
+    group.color = "#FF0000"
+    window.view.begin_edit()
+    for (i, j) in ((2, 2), (3, 2), (4, 2), (2, 3), (3, 3)):
+        group.refs.append(Ref.cell(mesh.id, i, j))
+    window.view.commit_edit("mark")
+
+    # 1. what the dialog previews is drawn with the same switches as the export
+    values = {
+        "bounds": "drawing", "margin": 0.0, "transparent": False, "background": "#FFFFFF",
+        "antialias": True, "custom_bounds": (0.0, 0.0, 100.0, 100.0),
+        "include_annotations": True, "include_highlights": True, "include_meshes": True,
+        "include_nodes": True, "include_shapes": True, "include_numbering": True,
+        "include_markers": True,
+    }
+    preview = window._export_preview(values)
+    assert preview is not None and not preview.isNull()
+    assert _count_pixels(preview.toImage(), "#FF0000") > 0
+
+    # 2. the file itself contains the highlight without being asked for it
+    rect, viewport = window._export_rect(values)
+
+    def paint(painter):
+        window.view.renderer.draw(painter, rect, scale=3.0, export_mode=True,
+                                  include_highlights=True, include_selection=False)
+
+    result = export_document(layout, ExportOptions(fmt="png", path=tmp_path / "figure.png",
+                                                  dpi=96), paint, viewport)
+    assert result.path.exists()
+    assert _count_pixels(QImage(str(result.path)), "#FF0000") > 0
+
+
+# ---------------------------------------------------------------------------
+# Flow J: letting go of a drag refreshes the window once and opens no window
+# ---------------------------------------------------------------------------
+def test_flow_j_release_refreshes_once_without_flashing(window) -> None:
+    from PySide6.QtWidgets import QWidget
+
+    window._new_mesh()
+    shape = draw_rect(window, Vec2(40, 40), Vec2(140, 100))
+
+    labels: list[str] = []
+    window.view.documentChanged.connect(labels.append)
+    view = window.view
+    start, end = Vec2(90, 70), Vec2(120, 90)
+    # the mouse is delivered in whole pixels, so compare with the pixel delta
+    dx = (view.mapFromScene(QPointF(end.x, end.y)).x()
+          - view.mapFromScene(QPointF(start.x, start.y)).x()) / view.pixels_per_mm
+    dy = (view.mapFromScene(QPointF(end.x, end.y)).y()
+          - view.mapFromScene(QPointF(start.x, start.y)).y()) / view.pixels_per_mm
+    for kind, buttons, world in (
+        (QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton, start),
+        (QEvent.Type.MouseMove, Qt.MouseButton.LeftButton, end),
+        (QEvent.Type.MouseButtonRelease, Qt.MouseButton.NoButton, end),
+    ):
+        pos = view.mapFromScene(QPointF(world.x, world.y))
+        event = QMouseEvent(kind, QPointF(pos), QPointF(view.viewport().mapToGlobal(pos)),
+                            Qt.MouseButton.LeftButton, buttons,
+                            Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(view.viewport(), event)
+
+    assert labels == ["Move"], "one commit, one refresh"
+    assert shape.pos.x == pytest.approx(90 + dx)
+    assert shape.pos.y == pytest.approx(70 - dy)
+
+    # rebuilding the properties panel must not turn the old content into a
+    # window of its own (that is what flashed on screen)
+    panel = window.properties_panel
+    for _ in range(3):
+        previous = panel._content
+        panel.refresh(window.view.document, set(view.selection))
+        assert previous is not None and not previous.isWindow()
+        assert not panel._content.isWindow()
+
+
+# ---------------------------------------------------------------------------
+# Flow K: dragging a shape follows the mouse instead of snapping to itself
+# ---------------------------------------------------------------------------
+def test_flow_k_drag_does_not_snap_to_the_moving_shape(window) -> None:
+    from PySide6.QtCore import QRectF
+
+    assert window.view.settings["snap_enabled"] is True
+    window._new_mesh()            # a mesh whose nodes are valid snap targets
+    shape = draw_rect(window, Vec2(900, 900), Vec2(960, 940))
+    window.view.clear_selection()      # an unselected shape has no resize handles
+    window.view.zoom_to_rect(QRectF(850, 850, 200, 150))
+
+    # press 2 mm to the right of the shape's lower-left corner, drag 30 mm right
+    start, end = Vec2(902, 900), Vec2(932, 900)
+    before = (shape.pos.x, shape.pos.y)
+    view = window.view
+    dx = (view.mapFromScene(QPointF(end.x, end.y)).x()
+          - view.mapFromScene(QPointF(start.x, start.y)).x()) / view.pixels_per_mm
+    for kind, buttons, world in (
+        (QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton, start),
+        (QEvent.Type.MouseMove, Qt.MouseButton.LeftButton, end),
+        (QEvent.Type.MouseMove, Qt.MouseButton.LeftButton, end),
+        (QEvent.Type.MouseButtonRelease, Qt.MouseButton.NoButton, end),
+    ):
+        pos = view.mapFromScene(QPointF(world.x, world.y))
+        event = QMouseEvent(kind, QPointF(pos), QPointF(view.viewport().mapToGlobal(pos)),
+                            Qt.MouseButton.LeftButton, buttons,
+                            Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(view.viewport(), event)
+
+    assert shape.pos.x == pytest.approx(before[0] + dx)
+    assert shape.pos.y == pytest.approx(before[1])
+    assert 25.0 < dx < 35.0, "the drag itself must be about 30 mm"

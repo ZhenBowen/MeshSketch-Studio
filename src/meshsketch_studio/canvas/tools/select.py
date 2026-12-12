@@ -73,12 +73,18 @@ class SelectTool(CanvasTool):
                 mesh.origin = Vec2(origin.x + dx, origin.y + dy)
 
     def _delta_for(self, point: Vec2, event: QMouseEvent) -> tuple[float, float]:
+        """Movement delta for a drag; the mouse position is what gets snapped.
+
+        The objects being moved are left out of the snap candidates, so the
+        mouse cannot snap to the vertices of the very object it is carrying.
+        """
         assert self._start is not None
         target = point
         if self.shift(event) and self.view.settings.get("snap_enabled", True):
             target = self.view.snap_angle(self._start, point)
         else:
-            target = self.view.snap(target, exclude=set())
+            moving = set(self._originals) | set(self._mesh_originals)
+            target = self.view.snap(target, exclude=moving)
         return target.x - self._start.x, target.y - self._start.y
 
     # -- events -------------------------------------------------------
