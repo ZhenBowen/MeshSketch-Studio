@@ -1,23 +1,52 @@
-"""Project tree dock: layouts, meshes, geometry and annotations."""
+"""Project tree dock.
+
+The tree mirrors the document: layouts contain meshes, components, highlight
+groups, selection sets and annotations.  A highlight group owned by a shape
+hangs under that shape's node.
+
+Selecting a highlight group asks the window to switch the canvas into
+highlight-picking mode for that group; selecting anything else switches back.
+"""
 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QDockWidget, QHBoxLayout, QMenu, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QDockWidget,
+    QHBoxLayout,
+    QLineEdit,
+    QMenu,
+    QToolButton,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
-from ...core.document import Layout, Project, Ref
-from ...core.entities import Shape
 from ...canvas.view import CanvasView
-
+from ...core.document import HighlightGroup, Layout, Project, Ref
+from ...core.entities import Shape
 
 ROLE_REF = Qt.ItemDataRole.UserRole
 ROLE_KIND = Qt.ItemDataRole.UserRole + 1
+ROLE_ID = Qt.ItemDataRole.UserRole + 2
+
+# Node kinds used by the context menu.
+KIND_LAYOUT = "layout"
+KIND_CATEGORY = "category"
+KIND_REF = "ref"
+KIND_HIGHLIGHT = "highlight"
 
 
 class ProjectPanel(QDockWidget):
     meshRequested = Signal()
     deleteRequested = Signal(object)
     zoomRequested = Signal()
+    highlightGroupSelected = Signal(str)
+    highlightAction = Signal(str, str)      # (action, group id)
+    selectionSetAction = Signal(str, str)   # (action, set id)
+    shapeAction = Signal(str, str)          # (action, shape id)
+    categoryAction = Signal(str, str)       # (action, category)
 
     def __init__(self, view: CanvasView, tr, parent=None) -> None:
         super().__init__(tr("panel.project"), parent)
@@ -25,6 +54,10 @@ class ProjectPanel(QDockWidget):
         self.tr = tr
         self._project: Project | None = None
         self._refreshing = False
+        # True while this panel is driving the selection; rebuilding the tree
+        # from inside its own selection handler would delete the item that is
+        # currently emitting the signal.
+        self._selecting = False
         self.setObjectName("ProjectDock")
         self.setAllowedAreas(
             Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea
@@ -34,6 +67,12 @@ class ProjectPanel(QDockWidget):
         layout = QVBoxLayout(container)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(4)
+
+        self.search = QLineEdit(container)
+        self.search.setPlaceholderText(tr("panel.search_placeholder"))
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._apply_filter)
+        layout.addWidget(self.search)
 
         bar = QHBoxLayout()
         bar.setSpacing(2)
@@ -62,18 +101,22 @@ class ProjectPanel(QDockWidget):
         self.setWidget(container)
 
     # ------------------------------------------------------------------
+    # building
+    # ------------------------------------------------------------------
     def refresh(self, project: Project | None, active: Layout | None = None) -> None:
+        if self._selecting:
+            return
         self._project = project
         self._refreshing = True
         self.tree.clear()
         if project is None:
             self._refreshing = False
             return
-        active = active or project.layouts[0] if project.layouts else None
+        active = active or (project.layouts[0] if project.layouts else None)
         for layout in project.layouts:
             root = QTreeWidgetItem([layout.name])
-            root.setData(0, ROLE_KIND, "layout")
-            root.setData(0, ROLE_REF, layout.id)
+            root.setData(0, ROLE_KIND, KIND_LAYOUT)
+            root.setData(0, ROLE_ID, layout.id)
             root.setExpanded(True)
             self.tree.addTopLevelItem(root)
             if active is not None and layout.id == active.id:
@@ -81,45 +124,102 @@ class ProjectPanel(QDockWidget):
                 font.setBold(True)
                 root.setFont(0, font)
 
-            meshes_item = QTreeWidgetItem([f"{self.tr('panel.mesh')} ({len(layout.meshes)})"])
-            meshes_item.setData(0, ROLE_KIND, "group")
-            root.addChild(meshes_item)
-            meshes_item.setExpanded(True)
+            self._add_category(root, "meshes", self.tr("panel.meshes"), len(layout.meshes), True)
             for mesh in layout.meshes:
-                item = QTreeWidgetItem([mesh.name])
-                item.setData(0, ROLE_KIND, "ref")
-                item.setData(0, ROLE_REF, Ref.mesh(mesh.id))
+                item = self._leaf(root, mesh.name, KIND_REF, Ref.mesh(mesh.id))
                 if not mesh.visible:
                     item.setForeground(0, Qt.GlobalColor.gray)
-                meshes_item.addChild(item)
 
-            shapes_item = QTreeWidgetItem([f"{self.tr('panel.shape')} ({len(layout.shapes)})"])
-            shapes_item.setData(0, ROLE_KIND, "group")
-            root.addChild(shapes_item)
-            shapes_item.setExpanded(True)
+            components = self._add_category(
+                root, "components", self.tr("panel.components"), len(layout.shapes), True
+            )
             for shape in layout.shapes:
-                item = QTreeWidgetItem([shape.name])
-                item.setData(0, ROLE_KIND, "ref")
-                item.setData(0, ROLE_REF, Ref.shape(shape.id))
+                item = self._leaf(components, shape.name, KIND_REF, Ref.shape(shape.id))
                 if not shape.visible:
                     item.setForeground(0, Qt.GlobalColor.gray)
-                shapes_item.addChild(item)
+                for group in layout.highlights:
+                    if group.kind == "shape" and group.shape_id == shape.id:
+                        self._highlight_leaf(item, group)
 
-            ann_item = QTreeWidgetItem(
-                [f"{self.tr('panel.annotation')} ({len(layout.annotations)})"]
+            manual = [g for g in layout.highlights if g.kind != "shape"]
+            self._add_category(root, "highlights", self.tr("panel.highlight_groups"), len(manual), True)
+            for group in manual:
+                self._highlight_leaf(root, group)
+
+            self._add_category(
+                root, "selection_sets", self.tr("panel.selection_sets"),
+                len(layout.selection_sets), False,
             )
-            ann_item.setData(0, ROLE_KIND, "group")
-            root.addChild(ann_item)
-            ann_item.setExpanded(False)
+            for selection_set in layout.selection_sets:
+                item = QTreeWidgetItem([selection_set.name])
+                item.setData(0, ROLE_KIND, KIND_CATEGORY)
+                item.setData(0, ROLE_ID, selection_set.id)
+                root.child(root.childCount() - 1).addChild(item)
+
+            annotations = self._add_category(
+                root, "annotations", self.tr("panel.annotations"), len(layout.annotations), False
+            )
             for annotation in layout.annotations:
-                label = annotation.text or annotation.kind
-                item = QTreeWidgetItem([label])
-                item.setData(0, ROLE_KIND, "ref")
-                item.setData(0, ROLE_REF, Ref.annotation(annotation.id))
-                ann_item.addChild(item)
+                self._leaf(annotations, annotation.text or annotation.kind,
+                           KIND_REF, Ref.annotation(annotation.id))
+
         self._restore_selection()
         self._refreshing = False
+        self._apply_filter(self.search.text())
 
+    def _add_category(self, root: QTreeWidgetItem, key: str, title: str,
+                      count: int, expanded: bool) -> QTreeWidgetItem:
+        item = QTreeWidgetItem([f"{title}  {count}"])
+        item.setData(0, ROLE_KIND, KIND_CATEGORY)
+        item.setData(0, ROLE_ID, key)
+        item.setExpanded(expanded)
+        root.addChild(item)
+        return item
+
+    def _leaf(self, parent: QTreeWidgetItem, label: str, kind: str,
+              ref: Ref | None = None) -> QTreeWidgetItem:
+        item = QTreeWidgetItem([label])
+        item.setData(0, ROLE_KIND, kind)
+        if ref is not None:
+            item.setData(0, ROLE_REF, ref)
+        parent.addChild(item)
+        return item
+
+    def _highlight_leaf(self, parent: QTreeWidgetItem, group: HighlightGroup) -> QTreeWidgetItem:
+        item = QTreeWidgetItem([group.name])
+        item.setData(0, ROLE_KIND, KIND_HIGHLIGHT)
+        item.setData(0, ROLE_ID, group.id)
+        item.setToolTip(0, f"{len(group.refs)}")
+        if not group.visible:
+            item.setForeground(0, Qt.GlobalColor.gray)
+        parent.addChild(item)
+        return item
+
+    def _apply_filter(self, text: str) -> None:
+        needle = text.strip().lower()
+        for index in range(self.tree.topLevelItemCount()):
+            self._filter_item(self.tree.topLevelItem(index), needle)
+
+    def _filter_item(self, item: QTreeWidgetItem, needle: str) -> bool:
+        if not needle:
+            item.setHidden(False)
+            for i in range(item.childCount()):
+                self._filter_item(item.child(i), needle)
+            return True
+        matched = needle in item.text(0).lower()
+        child_matched = False
+        for i in range(item.childCount()):
+            if self._filter_item(item.child(i), needle):
+                child_matched = True
+        visible = matched or child_matched
+        item.setHidden(not visible)
+        if child_matched:
+            item.setExpanded(True)
+        return visible
+
+    # ------------------------------------------------------------------
+    # selection
+    # ------------------------------------------------------------------
     def _restore_selection(self) -> None:
         selected = self.view.selection
         if not selected:
@@ -138,7 +238,6 @@ class ProjectPanel(QDockWidget):
                 child.setSelected(True)
             self._walk_select(child, selected)
 
-    # ------------------------------------------------------------------
     def _current_refs(self) -> list[Ref]:
         refs: list[Ref] = []
         for item in self.tree.selectedItems():
@@ -147,17 +246,34 @@ class ProjectPanel(QDockWidget):
                 refs.append(ref)
         return refs
 
+    def _current_item(self) -> QTreeWidgetItem | None:
+        items = self.tree.selectedItems()
+        return items[0] if len(items) == 1 else None
+
     def _on_selection_changed(self) -> None:
-        if self._refreshing:
+        if self._refreshing or self._selecting:
             return
-        refs = self._current_refs()
-        if refs:
-            self.view.set_selection(set(refs))
+        self._selecting = True
+        try:
+            item = self._current_item()
+            if item is not None and item.data(0, ROLE_KIND) == KIND_HIGHLIGHT:
+                self.highlightGroupSelected.emit(str(item.data(0, ROLE_ID)))
+                return
+            self.highlightGroupSelected.emit("")
+            refs = self._current_refs()
+            if refs:
+                self.view.set_selection(set(refs))
+        finally:
+            self._selecting = False
 
     def _on_double_click(self, item: QTreeWidgetItem, _column: int) -> None:
         ref = item.data(0, ROLE_REF)
         if isinstance(ref, Ref):
-            self.view.set_selection({ref})
+            self._selecting = True
+            try:
+                self.view.set_selection({ref})
+            finally:
+                self._selecting = False
             self.zoomRequested.emit()
 
     def _delete_current(self) -> None:
@@ -165,41 +281,93 @@ class ProjectPanel(QDockWidget):
         if refs:
             self.deleteRequested.emit(refs)
 
+    # ------------------------------------------------------------------
+    # context menu
+    # ------------------------------------------------------------------
     def _context_menu(self, position) -> None:
         item = self.tree.itemAt(position)
+        if item is None:
+            return
         menu = QMenu(self)
-        menu.addAction(self.tr("panel.add_mesh"), self.meshRequested.emit)
-        refs = self._current_refs()
-        if refs:
-            menu.addSeparator()
-            menu.addAction(self.tr("action.delete"), lambda: self.deleteRequested.emit(refs))
-            if any(ref.kind == "shape" for ref in refs):
-                menu.addAction(self.tr("action.to_top"), lambda: self._move_order(refs, True))
-                menu.addAction(self.tr("action.to_bottom"), lambda: self._move_order(refs, False))
-        menu.exec(self.tree.viewport().mapToGlobal(position))
+        kind = item.data(0, ROLE_KIND)
+        node_id = str(item.data(0, ROLE_ID) or "")
 
-    def _move_order(self, refs: list[Ref], to_top: bool) -> None:
-        layout = self.view.document
-        if layout is None:
-            return
-        shapes = [layout.shape(ref.shape_id) for ref in refs if ref.kind == "shape"]
-        shapes = [shape for shape in shapes if shape is not None]
-        if not shapes:
-            return
-        self.view.begin_edit()
-        if to_top:
-            for shape in shapes:
-                layout.shapes.remove(shape)
-                layout.shapes.append(shape)
-        else:
-            for shape in reversed(shapes):
-                layout.shapes.remove(shape)
-                layout.shapes.insert(0, shape)
-        self.view.commit_edit("Reorder")
-        self.view.viewport().update()
+        if kind == KIND_LAYOUT:
+            menu.addAction(self.tr("action.export"), lambda: self.categoryAction.emit("export", node_id))
+            menu.addAction(self.tr("action.new_layout"), lambda: self.categoryAction.emit("new_layout", node_id))
+        elif kind == KIND_HIGHLIGHT:
+            group_id = node_id
+            group = self._group(group_id)
+            if group is not None and group.kind == "shape":
+                menu.addAction(self.tr("action.highlight_enable" if not group.visible
+                                       else "action.highlight_disable"),
+                               lambda: self.highlightAction.emit("toggle", group_id))
+            else:
+                menu.addAction(self.tr("action.highlight_enable" if group is None or not group.visible
+                                       else "action.highlight_disable"),
+                               lambda: self.highlightAction.emit("toggle", group_id))
+            menu.addAction(self.tr("action.highlight_colour"),
+                           lambda: self.highlightAction.emit("colour", group_id))
+            menu.addAction(self.tr("action.highlight_rename"),
+                           lambda: self.highlightAction.emit("rename", group_id))
+            if group is not None and group.kind != "shape":
+                menu.addAction(self.tr("action.highlight_clear"),
+                               lambda: self.highlightAction.emit("clear", group_id))
+            menu.addSeparator()
+            menu.addAction(self.tr("action.highlight_delete"),
+                           lambda: self.highlightAction.emit("delete", group_id))
+        elif kind == KIND_CATEGORY:
+            if node_id == "meshes":
+                menu.addAction(self.tr("panel.add_mesh"), self.meshRequested.emit)
+            elif node_id == "components":
+                for key in ("rect", "square", "circle", "ellipse", "triangle",
+                            "line", "polyline", "polygon", "arc", "point"):
+                    menu.addAction(self.tr(f"shape.{key}"),
+                                   lambda _c=False, k=key: self.categoryAction.emit("new_shape", k))
+            elif node_id == "highlights":
+                menu.addAction(self.tr("action.highlight_new"),
+                               lambda: self.categoryAction.emit("new_highlight", ""))
+                menu.addAction(self.tr("action.highlight_disable_all"),
+                               lambda: self.categoryAction.emit("disable_all_highlights", ""))
+            elif node_id == "selection_sets":
+                menu.addAction(self.tr("action.selection_set_from_current"),
+                               lambda: self.categoryAction.emit("new_selection_set", ""))
+            elif node_id == "annotations":
+                for key in ("text", "arrow", "dimension", "numbering", "magnifier"):
+                    menu.addAction(self.tr(f"action.annotation.{key}"),
+                                   lambda _c=False, k=key: self.categoryAction.emit("new_annotation", k))
+            else:
+                menu.addAction(self.tr("action.selection_set_reselect"),
+                               lambda: self.selectionSetAction.emit("reselect", node_id))
+                menu.addAction(self.tr("action.delete"),
+                               lambda: self.selectionSetAction.emit("delete", node_id))
+        elif kind == KIND_REF:
+            ref = item.data(0, ROLE_REF)
+            if isinstance(ref, Ref):
+                if ref.kind == "shape":
+                    menu.addAction(self.tr("action.highlight_new"),
+                                   lambda: self.shapeAction.emit("new_highlight", ref.shape_id))
+                    menu.addSeparator()
+                    menu.addAction(self.tr("action.to_top"),
+                                   lambda: self.shapeAction.emit("to_top", ref.shape_id))
+                    menu.addAction(self.tr("action.to_bottom"),
+                                   lambda: self.shapeAction.emit("to_bottom", ref.shape_id))
+                menu.addSeparator()
+                menu.addAction(self.tr("action.delete"),
+                               lambda: self.deleteRequested.emit([ref]))
+
+        if not menu.isEmpty():
+            menu.exec(self.tree.viewport().mapToGlobal(position))
+
+    def _group(self, group_id: str) -> HighlightGroup | None:
+        document = self.view.document
+        if document is None:
+            return None
+        return next((g for g in document.highlights if g.id == group_id), None)
 
     def retranslate(self, tr) -> None:
         self.tr = tr
         self.setWindowTitle(tr("panel.project"))
+        self.search.setPlaceholderText(tr("panel.search_placeholder"))
         if self._project is not None:
             self.refresh(self._project)

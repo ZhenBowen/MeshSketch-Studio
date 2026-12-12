@@ -32,7 +32,9 @@ class CanvasView(QGraphicsView):
     def __init__(self, settings: dict | None = None, tr=None) -> None:
         super().__init__()
         self.settings = settings or {}
-        self.tr = tr or (lambda text: text)
+        self.tr = tr or (
+            lambda text, **kwargs: text.format(**kwargs) if kwargs else text
+        )
         self.document: Document | None = None
         self.undo_stack = UndoStack(capacity=int(self.settings.get("undo_capacity", 100)))
         self.undo_stack.add_listener(self._on_undo_changed)

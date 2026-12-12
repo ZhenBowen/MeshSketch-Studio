@@ -567,3 +567,135 @@ def test_selecting_a_cell_shows_element_information(window) -> None:
     joined = " ".join(label.text() for label in text)
     assert "(1, 1)" in joined
     assert "100.000" in joined   # area = 10 x 10 mm
+
+
+def _find_tree_item(window, group_id):
+    from PySide6.QtWidgets import QTreeWidgetItem
+    from meshsketch_studio.ui.panels.project_panel import ROLE_ID, ROLE_KIND
+
+    root = window.project_panel.tree.invisibleRootItem()
+
+    def walk(item):
+        for i in range(item.childCount()):
+            child = item.child(i)
+            if (child.data(0, ROLE_KIND) == "highlight"
+                    and str(child.data(0, ROLE_ID)) == group_id):
+                return child
+            found = walk(child)
+            if found is not None:
+                return found
+        return None
+
+    return walk(root)
+
+
+def test_new_highlight_group_switches_canvas_into_picking(window) -> None:
+    window._add_mesh(Mesh(nx=4, ny=3, dx=10.0, dy=10.0))
+    window._new_highlight_group()
+    layout = window.view.document
+    assert len(layout.highlights) == 1
+    group = layout.highlights[0]
+    assert group.kind == "manual"
+    assert window._active_highlight_group == group.id
+    assert window.view.tools.active_name == "highlight"
+
+
+def test_clicking_a_cell_adds_and_removes_it_from_the_group(window, qtbot) -> None:
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+
+    window._add_mesh(Mesh(nx=4, ny=3, dx=10.0, dy=10.0))
+    window._new_highlight_group()
+    mesh = window.view.document.meshes[0]
+    group = window.view.document.highlights[0]
+    centre = mesh.cell_center_world(1, 1)
+
+    def click(world):
+        pos = window.view.mapFromScene(QPointF(world.x, world.y))
+        for kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
+            event = QMouseEvent(kind, QPointF(pos),
+                                QPointF(window.view.viewport().mapToGlobal(pos)),
+                                Qt.MouseButton.LeftButton,
+                                Qt.MouseButton.LeftButton if kind == QEvent.Type.MouseButtonPress
+                                else Qt.MouseButton.NoButton,
+                                Qt.KeyboardModifier.NoModifier)
+            QApplication.sendEvent(window.view.viewport(), event)
+
+    click(centre)
+    assert [r.kind for r in group.refs] == ["cell"]
+    click(centre)
+    assert group.refs == []
+
+
+def test_highlight_group_panel_lists_members_with_numbers(window) -> None:
+    window._add_mesh(Mesh(nx=4, ny=3, dx=10.0, dy=10.0))
+    window._new_highlight_group()
+    mesh = window.view.document.meshes[0]
+    group = window.view.document.highlights[0]
+    window.view.begin_edit()
+    group.refs.append(Ref.cell(mesh.id, 2, 1))
+    window.view.commit_edit("test")
+    window._refresh_all()
+
+    labels = window.properties_panel.scroll.widget().findChildren(type(window.coords_label))
+    texts = [label.text() for label in labels]
+    assert any("#7 (2, 1)" in text for text in texts)
+    assert any(text == "1" for text in texts)
+
+
+def test_disable_and_enable_a_highlight_group(window) -> None:
+    window._add_mesh(Mesh(nx=4, ny=3, dx=10.0, dy=10.0))
+    window._new_highlight_group()
+    group = window.view.document.highlights[0]
+    window._on_highlight_action("toggle", group.id)
+    assert group.visible is False
+    window._on_highlight_action("toggle", group.id)
+    assert group.visible is True
+
+
+def test_disable_all_highlights_is_undoable(window) -> None:
+    window._add_mesh(Mesh(nx=4, ny=3, dx=10.0, dy=10.0))
+    window._new_highlight_group()
+    window._on_category_action("disable_all_highlights", "")
+    assert all(not g.visible for g in window.view.document.highlights)
+    window._undo()
+    assert window.view.document.highlights[0].visible is True
+
+
+def test_tree_shows_highlight_groups_and_selecting_one_enters_picking(window) -> None:
+    window._add_mesh(Mesh(nx=4, ny=3, dx=10.0, dy=10.0))
+    window._new_highlight_group()
+    group = window.view.document.highlights[0]
+
+    item = _find_tree_item(window, group.id)
+    assert item is not None, "the highlight group must appear in the tree"
+
+    # Selecting a different node leaves picking mode.
+    window.view.tools.set_tool("select")
+    window._active_highlight_group = ""
+    item.setSelected(True)
+    assert window._active_highlight_group == group.id
+    assert window.view.tools.active_name == "highlight"
+
+    mesh_item = None
+    from meshsketch_studio.ui.panels.project_panel import ROLE_REF
+    root = window.project_panel.tree.invisibleRootItem()
+
+    def find_ref(node):
+        for i in range(node.childCount()):
+            child = node.child(i)
+            ref = child.data(0, ROLE_REF)
+            if ref is not None and getattr(ref, "kind", "") == "mesh":
+                return child
+            found = find_ref(child)
+            if found is not None:
+                return found
+        return None
+
+    mesh_item = find_ref(root)
+    assert mesh_item is not None
+    item.setSelected(False)
+    mesh_item.setSelected(True)
+    assert window._active_highlight_group == ""
+    assert window.view.tools.active_name == "select"

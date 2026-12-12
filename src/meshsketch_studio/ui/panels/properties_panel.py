@@ -56,24 +56,42 @@ class PropertiesPanel(QDockWidget):
         self.scroll = QScrollArea(self)
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        # The content is swapped inside a host widget rather than through
+        # QScrollArea.setWidget(), which would delete the previous content
+        # immediately.  A rebuild is often triggered from a control's own
+        # signal handler, so the old widgets must outlive the handler.
+        self._host = QWidget(self)
+        self._host_layout = QVBoxLayout(self._host)
+        self._host_layout.setContentsMargins(0, 0, 0, 0)
+        self.scroll.setWidget(self._host)
         self.setWidget(self.scroll)
         self._content: QWidget | None = None
 
     # ------------------------------------------------------------------
     # refresh
     # ------------------------------------------------------------------
-    def refresh(self, layout: Layout | None, selection: set[Ref] | None = None) -> None:
+    def refresh(self, layout: Layout | None, selection: set[Ref] | None = None,
+                highlight_group_id: str = "") -> None:
         self._layout = layout
         selection = selection if selection is not None else self.view.selection
         self._updating = True
-        if self._content is not None:
-            self._content.deleteLater()
-        content = QWidget(self.scroll)
+        old = self._content
+        if old is not None:
+            self._host_layout.removeWidget(old)
+            old.setParent(None)
+            old.deleteLater()
+        content = QWidget(self._host)
         outer = QVBoxLayout(content)
         outer.setContentsMargins(8, 6, 8, 6)
         outer.setSpacing(6)
 
-        if layout is None or not selection:
+        group = None
+        if layout is not None and highlight_group_id:
+            group = next((g for g in layout.highlights if g.id == highlight_group_id), None)
+
+        if group is not None:
+            self._build_highlight_group(content, outer, layout, group)
+        elif layout is None or not selection:
             outer.addWidget(QLabel(self.tr("panel.no_selection"), content))
         elif len(selection) != 1:
             outer.addWidget(
@@ -82,9 +100,43 @@ class PropertiesPanel(QDockWidget):
         else:
             self._build_for_ref(content, outer, layout, next(iter(selection)))
         outer.addStretch(1)
-        self.scroll.setWidget(content)
+        self._host_layout.addWidget(content)
         self._content = content
         self._updating = False
+
+    def _build_highlight_group(self, parent: QWidget, outer: QVBoxLayout,
+                               layout: Layout, group) -> None:
+        from ...core.highlight import describe, sorted_refs
+
+        self._header(parent, outer, f"{self.tr('panel.highlight_group')} · {group.name}")
+        hint = QLabel(self.tr("status.highlight_mode", name=group.name), parent)
+        hint.setWordWrap(True)
+        hint.setProperty("hint", True)
+        outer.addWidget(hint)
+
+        settings = self._section(parent, outer, self.tr("property.section.geometry"))
+        self._text_row(settings, self.tr("property.highlight_name"), group.name,
+                       lambda text: self._apply("Rename highlight group",
+                                                lambda: setattr(group, "name", text or group.name)))
+        self._colour_row(settings, self.tr("property.highlight_colour"),
+                         lambda: group.color,
+                         lambda c: self._apply("Highlight colour",
+                                               lambda: setattr(group, "color", c)))
+        self._check_row(settings, self.tr("property.highlight_visible"), group.visible,
+                        lambda v: self._apply("Toggle highlight group",
+                                              lambda: setattr(group, "visible", v)))
+
+        members = self._section(parent, outer, self.tr("property.highlight_members"))
+        members.addRow(self.tr("property.highlight_count"),
+                       QLabel(str(len(group.refs)), parent))
+        if not group.refs:
+            empty = QLabel(self.tr("property.highlight_empty"), parent)
+            empty.setWordWrap(True)
+            empty.setProperty("hint", True)
+            members.addRow(empty)
+            return
+        for ref in sorted_refs(list(group.refs)):
+            members.addRow(QLabel(describe(layout, ref), parent))
 
     def _build_for_ref(self, content: QWidget, outer: QVBoxLayout,
                        layout: Layout, ref: Ref) -> None:

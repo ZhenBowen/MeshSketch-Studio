@@ -29,6 +29,7 @@ class LayersPanel(QDockWidget):
         self.tr = tr
         self._layout: Layout | None = None
         self._refreshing = False
+        self._committing = False
         self.setObjectName("LayersDock")
         self.setAllowedAreas(
             Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea
@@ -103,6 +104,10 @@ class LayersPanel(QDockWidget):
 
     # ------------------------------------------------------------------
     def refresh(self, layout: Layout | None) -> None:
+        # A rebuild is normally triggered from a list item's own signal, so
+        # the outer _commit refreshes once the handler has unwound.
+        if self._committing:
+            return
         self._layout = layout
         self._refreshing = True
         self.list.clear()
@@ -172,8 +177,12 @@ class LayersPanel(QDockWidget):
 
     # ------------------------------------------------------------------
     def _commit(self, label: str) -> None:
-        self.view.commit_edit(label)
-        self.view.viewport().update()
+        self._committing = True
+        try:
+            self.view.commit_edit(label)
+            self.view.viewport().update()
+        finally:
+            self._committing = False
         self.refresh(self._layout)
 
     def _on_item_changed(self, item: QListWidgetItem) -> None:

@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+### Batch 2 — highlight groups rebuilt around the tree
+
+- Highlight groups are created from the project tree (right-click 高亮组 →
+  新建高亮组). Selecting a group puts the canvas into picking mode: every
+  click toggles the element under the cursor in that group, and clicking the
+  node again leaves the mode while the highlights stay.
+- The element is resolved from the cursor position — inside a cell highlights
+  the cell, near an edge the edge, near a node the node — so the toolbar
+  selection target is no longer involved.
+- A highlighted cell implies its four edges and four nodes. Those are derived
+  rather than stored, so they cannot be toggled separately and they disappear
+  with the cell.
+- New rendering: a highlighted cell gets a filled interior, its edges stay
+  ordinary grid lines and each corner gets an enlarged dot; a single edge
+  becomes a thick coloured line; a single node becomes an enlarged dot.
+  Overlapping groups stack.
+- The group panel shows the colour, how many elements are selected and a list
+  of their numbers (`#129 (8, 6)`), and the tree offers enable/disable, colour,
+  rename, clear and delete. "全部禁用" hides every group and is undoable.
+- `core/highlight.py` holds the rules as pure functions, and
+  `canvas/tools/highlight.py` the picking tool.
+- Fixed a use-after-free that crashed the application: the properties panel,
+  the layers panel and the project tree were rebuilt from inside their own
+  widgets' signal handlers, deleting the widget that was still emitting.
+
+### Tests
+
+- 156 passing (was 141).
+
 ### Batch 1 — finite grid, node-driven mesh, complete style controls
 
 - The canvas no longer paints an infinite background reference grid. The only

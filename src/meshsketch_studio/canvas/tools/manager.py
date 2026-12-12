@@ -8,6 +8,7 @@ from ...core.mathutil import Vec2
 from .annotate import AnnotationTool
 from .base import CanvasTool
 from .create import CreateShapeTool
+from .highlight import HighlightTool
 from .select import SelectTool
 from .transform import ResizeTool, RotateTool
 
@@ -37,6 +38,7 @@ class ToolManager:
 
     def _build(self) -> None:
         self.register(SelectTool(self.view))
+        self.register(HighlightTool(self.view))
         for name in CREATE_TOOLS:
             self.register(CreateShapeTool(self.view, name))
         self.register(ResizeTool(self.view))

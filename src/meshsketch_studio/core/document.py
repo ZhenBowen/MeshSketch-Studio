@@ -226,6 +226,10 @@ class HighlightGroup:
     color: str = "#FFC000"
     refs: list[Ref] = field(default_factory=list)
     visible: bool = True
+    # "manual" groups are filled by clicking; "shape" groups are owned by a
+    # shape and recomputed whenever that shape moves.
+    kind: str = "manual"
+    shape_id: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -233,17 +237,22 @@ class HighlightGroup:
             "name": self.name,
             "color": self.color,
             "visible": self.visible,
+            "kind": self.kind,
+            "shape_id": self.shape_id,
             "refs": refs_to_dict(self.refs),
         }
 
     @classmethod
     def from_dict(cls, data: dict) -> "HighlightGroup":
+        kind = str(data.get("kind", "manual"))
         return cls(
             id=str(data.get("id") or new_id("hi_")),
             name=str(data.get("name", "Highlight")),
             color=str(data.get("color", "#FFC000")),
             refs=refs_from_dict(data.get("refs", [])),
             visible=bool(data.get("visible", True)),
+            kind=kind if kind in ("manual", "shape") else "manual",
+            shape_id=str(data.get("shape_id", "")),
         )
 
 

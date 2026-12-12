@@ -181,6 +181,19 @@ class Mesh:
             Vec2(x0, y0 + self.dy),
         ]
 
+    def cell_serial(self, i: int, j: int) -> int:
+        """1-based running number of a cell, counted row by row from the
+        lower-left corner.  Independent of the display ``number_start``."""
+        return j * self.nx + i + 1
+
+    def node_serial(self, i: int, j: int) -> int:
+        return j * (self.nx + 1) + i + 1
+
+    def edge_serial(self, kind: str, i: int, j: int) -> int:
+        if kind == "H":
+            return j * self.nx + i + 1
+        return self.hedge_count + j * (self.nx + 1) + i + 1
+
     def cell_world(self, i: int, j: int) -> list[Vec2]:
         return [self.local_to_world(p) for p in self.cell_local(i, j)]
 

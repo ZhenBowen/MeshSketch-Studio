@@ -85,6 +85,9 @@ class MainWindow(QMainWindow):
         self._filter_last = {"geometry": "object", "grid": "node"}
         # ARC-01: every layout owns its undo history.
         self._undo_stacks: dict[str, UndoStack] = {}
+        # The highlight group whose node is selected in the tree; while it is
+        # set the canvas clicks add/remove elements in that group.
+        self._active_highlight_group = ""
 
         self.setObjectName("MainWindow")
         self.resize(1440, 900)
@@ -138,6 +141,11 @@ class MainWindow(QMainWindow):
         self.project_panel.deleteRequested.connect(self._delete_refs)
         self.project_panel.zoomRequested.connect(self.view.zoom_to_selection)
         self.project_panel.meshRequested.connect(lambda: self._new_mesh())
+        self.project_panel.highlightGroupSelected.connect(self._on_highlight_group_selected)
+        self.project_panel.highlightAction.connect(self._on_highlight_action)
+        self.project_panel.selectionSetAction.connect(self._on_selection_set_action)
+        self.project_panel.shapeAction.connect(self._on_shape_action)
+        self.project_panel.categoryAction.connect(self._on_category_action)
 
         # -- autosave ----------------------------------------------------
         self._autosave = QTimer(self)
@@ -1721,6 +1729,141 @@ class MainWindow(QMainWindow):
             lambda: self._delete_selection_set(layout.selection_sets[-1])
             if layout.selection_sets else None)
 
+    # ------------------------------------------------------------------
+    # highlight groups
+    # ------------------------------------------------------------------
+    def _group(self, group_id: str) -> HighlightGroup | None:
+        layout = self.view.document
+        if layout is None or not group_id:
+            return None
+        return next((g for g in layout.highlights if g.id == group_id), None)
+
+    def _on_highlight_group_selected(self, group_id: str) -> None:
+        """Selecting a group node puts the canvas into highlight picking."""
+        self._active_highlight_group = group_id or ""
+        tool = self.view.tools.tools.get("highlight")
+        if group_id:
+            if tool is not None:
+                tool.group_id = group_id
+            self.view.tools.set_tool("highlight")
+            self.view.clear_selection()
+        elif self.view.tools.active_name == "highlight":
+            self.view.tools.set_tool("select")
+        self.properties_panel.refresh(self.view.document, set(self.view.selection),
+                                      self._active_highlight_group)
+
+    def _new_highlight_group(self, shape_id: str = "") -> None:
+        layout = self.view.document
+        if layout is None:
+            return
+        manual = [g for g in layout.highlights if g.kind != "shape"]
+        name = layout.unique_name(f"{self.tr('panel.highlight_group')} {len(manual) + 1}")
+        group = HighlightGroup(name=name, kind="shape" if shape_id else "manual",
+                               shape_id=shape_id)
+        if shape_id:
+            shape = layout.shape(shape_id)
+            if shape is not None:
+                group.name = layout.unique_name(f"{self.tr('panel.highlight_group')}：{shape.name}")
+                group.color = shape.style.stroke_color
+        self.view.begin_edit()
+        layout.highlights.append(group)
+        self.view.commit_edit("New highlight group")
+        self._refresh_all()
+        self._on_highlight_group_selected(group.id)
+
+    def _on_highlight_action(self, action: str, group_id: str) -> None:
+        group = self._group(group_id)
+        if group is None:
+            return
+        layout = self.view.document
+        if action == "toggle":
+            self.view.begin_edit()
+            group.visible = not group.visible
+            self.view.commit_edit("Toggle highlight group")
+        elif action == "colour":
+            colour = QColorDialog.getColor(QColor(group.color), self,
+                                           self.tr("action.highlight_colour"))
+            if not colour.isValid():
+                return
+            self.view.begin_edit()
+            group.color = colour.name()
+            self.view.commit_edit("Highlight colour")
+        elif action == "rename":
+            name, ok = QInputDialog.getText(self, self.tr("action.highlight_rename"),
+                                            self.tr("property.highlight_name"), text=group.name)
+            if not ok or not name.strip():
+                return
+            self.view.begin_edit()
+            group.name = layout.unique_name(name.strip())
+            self.view.commit_edit("Rename highlight group")
+        elif action == "clear":
+            self.view.begin_edit()
+            group.refs = []
+            self.view.commit_edit("Clear highlight group")
+        elif action == "delete":
+            self.view.begin_edit()
+            layout.highlights = [g for g in layout.highlights if g.id != group_id]
+            self.view.commit_edit("Delete highlight group")
+            if self._active_highlight_group == group_id:
+                self._on_highlight_group_selected("")
+        self._refresh_all()
+
+    def _on_category_action(self, action: str, value: str) -> None:
+        if action == "new_highlight":
+            self._new_highlight_group()
+        elif action == "disable_all_highlights":
+            layout = self.view.document
+            if layout is None or not layout.highlights:
+                return
+            self.view.begin_edit()
+            for group in layout.highlights:
+                group.visible = False
+            self.view.commit_edit("Disable all highlights")
+            self._refresh_all()
+        elif action == "new_selection_set":
+            self._save_selection_set()
+        elif action == "new_shape":
+            self.view.tools.set_tool(value)
+        elif action == "new_annotation":
+            self.view.tools.set_annotation_tool(value)
+        elif action == "new_layout":
+            self._new_layout()
+        elif action == "export":
+            self._export()
+
+    def _on_shape_action(self, action: str, shape_id: str) -> None:
+        if action == "new_highlight":
+            self._new_highlight_group(shape_id)
+            return
+        layout = self.view.document
+        shape = layout.shape(shape_id) if layout is not None else None
+        if shape is None:
+            return
+        self.view.begin_edit()
+        if action == "to_top":
+            layout.shapes.remove(shape)
+            layout.shapes.append(shape)
+        elif action == "to_bottom":
+            layout.shapes.remove(shape)
+            layout.shapes.insert(0, shape)
+        self.view.commit_edit("Reorder")
+        self._refresh_all()
+
+    def _on_selection_set_action(self, action: str, set_id: str) -> None:
+        layout = self.view.document
+        if layout is None:
+            return
+        target = next((s for s in layout.selection_sets if s.id == set_id), None)
+        if target is None:
+            return
+        if action == "reselect":
+            self._apply_selection_set(target)
+        elif action == "delete":
+            self.view.begin_edit()
+            layout.selection_sets = [s for s in layout.selection_sets if s.id != set_id]
+            self.view.commit_edit("Delete selection set")
+            self._refresh_all()
+
     def _highlight_selection(self) -> None:
         layout = self.view.document
         if layout is None:
@@ -1908,7 +2051,8 @@ class MainWindow(QMainWindow):
         if getattr(self, "_refreshing", False):
             return
         self.project_panel.refresh(self.project, self.view.document)
-        self.properties_panel.refresh(self.view.document, set(self.view.selection))
+        self.properties_panel.refresh(self.view.document, set(self.view.selection),
+                                      self._active_highlight_group)
         self._update_objects_label()
 
     def _refresh_all(self) -> None:
@@ -1917,7 +2061,8 @@ class MainWindow(QMainWindow):
             self._sync_layout()
             self.project_panel.refresh(self.project, self.view.document)
             self.layers_panel.refresh(self.view.document)
-            self.properties_panel.refresh(self.view.document, set(self.view.selection))
+            self.properties_panel.refresh(self.view.document, set(self.view.selection),
+                                          self._active_highlight_group)
             self._rebuild_layouts_menu()
             if getattr(self, "_selection_sets_menu", None) is not None:
                 self._rebuild_selection_sets_menu()

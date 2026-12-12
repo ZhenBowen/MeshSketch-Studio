@@ -540,18 +540,72 @@ class DocumentRenderer:
         painter.restore()
 
     def _draw_highlights(self, painter: QPainter, world_rect: QRectF) -> None:
+        """Paint every visible highlight group.
+
+        A highlighted cell gets a filled interior while its four edges stay
+        ordinary grid lines, and each of its corners gets an enlarged dot.
+        An edge or node highlighted on its own is drawn as a thick coloured
+        line or a single enlarged dot.  Overlapping groups stack, so a cell in
+        two groups shows both colours.
+        """
         visible_mesh_ids = {m.id for m in self.layout.meshes if m.visible}
         for group in self.layout.highlights:
             if not group.visible:
                 continue
-            refs = [
-                r
-                for r in group.refs
-                if (r.kind == "shape" and self.layout.shape(r.shape_id))
-                or (r.is_mesh_element and r.mesh_id in visible_mesh_ids)
-            ]
-            if refs:
-                self._draw_overlay(painter, refs, group.color, 0.35, 1.2)
+            self._draw_highlight_group(painter, group, visible_mesh_ids)
+
+    def _draw_highlight_group(self, painter: QPainter, group, visible_mesh_ids: set[str]) -> None:
+        scale = self.state.scale
+        colour = group.color
+        inset = 0.8 / scale
+        dot_radius = max(3.2 / scale, 0.6)
+        painter.save()
+
+        # Cell interiors only; the grid lines around them stay untouched.
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(qcolor(colour, 0.6)))
+        corner_nodes: list[Vec2] = []
+        for ref in group.refs:
+            if ref.kind == "cell" and ref.mesh_id in visible_mesh_ids:
+                mesh = self.layout.mesh(ref.mesh_id)
+                if mesh is None:
+                    continue
+                corners = mesh.cell_world(ref.i, ref.j)
+                centre = mesh.cell_center_world(ref.i, ref.j)
+                shrunk = [p + (centre - p).normalized() * min(inset, 0.45 * min(mesh.dx, mesh.dy))
+                          for p in corners]
+                painter.drawPolygon(polygon_q(shrunk))
+                corner_nodes.extend(corners)
+            elif ref.kind == "shape":
+                shape = self.layout.shape(ref.shape_id)
+                if shape is not None:
+                    painter.drawPolygon(polygon_q(shape.outline_world()))
+
+        # Edges highlighted on their own become thick coloured lines.
+        edge_pen = QPen(qcolor(colour, 0.95), max(4.0 / scale, 0.3))
+        edge_pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+        painter.setPen(edge_pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for ref in group.refs:
+            if ref.kind in ("hedge", "vedge") and ref.mesh_id in visible_mesh_ids:
+                mesh = self.layout.mesh(ref.mesh_id)
+                if mesh is None:
+                    continue
+                a, b = mesh.edge_world("H" if ref.kind == "hedge" else "V", ref.i, ref.j)
+                painter.drawLine(qpoint(a), qpoint(b))
+
+        # Enlarged dots on the corners of highlighted cells and on single nodes.
+        painter.setPen(QPen(QColor("#FFFFFF"), max(0.8 / scale, 0.05)))
+        painter.setBrush(qcolor(colour, 1.0))
+        for point in corner_nodes:
+            painter.drawEllipse(qpoint(point), dot_radius, dot_radius)
+        for ref in group.refs:
+            if ref.kind == "node" and ref.mesh_id in visible_mesh_ids:
+                mesh = self.layout.mesh(ref.mesh_id)
+                if mesh is not None:
+                    point = mesh.node_world(ref.i, ref.j)
+                    painter.drawEllipse(qpoint(point), dot_radius, dot_radius)
+        painter.restore()
 
     def selection_handles(self, shape: Shape) -> list[tuple[str, Vec2]]:
         box = shape.bounding_box()
