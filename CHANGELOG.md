@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+### Batch 3 — shape-owned highlight groups
+
+- Right-clicking a shape node offers "新建高亮组", which hangs a group under
+  that shape and fills it with every grid cell the shape touches.
+- The rule is "any contact counts": a cell is selected when the shape's
+  outline passes through it, runs along it, or when the cell lies inside the
+  shape. Boundary contact therefore pulls in the neighbouring cell, which is
+  what the rule says.
+- Works for rectangles, squares, circles, ellipses, triangles and polygons,
+  and for rotated shapes and rotated meshes alike; everything is compared in
+  the mesh's own local coordinates.
+- The group follows the shape live. It is recomputed only when the shape or a
+  mesh actually changed, so manual additions and removals survive while the
+  shape is still and are dropped as soon as it moves.
+- The group is stored in the project file and is covered by the export
+  "永久高亮" switch. Deleting the shape deletes its group; hiding the shape
+  hides the group.
+- `core/coverage.py` holds the scanline computation as pure functions.
+
+### Tests
+
+- 169 passing (was 156).
+
 ### Batch 2 — highlight groups rebuilt around the tree
 
 - Highlight groups are created from the project tree (right-click 高亮组 →

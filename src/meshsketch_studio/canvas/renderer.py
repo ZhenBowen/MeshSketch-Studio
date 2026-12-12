@@ -552,6 +552,11 @@ class DocumentRenderer:
         for group in self.layout.highlights:
             if not group.visible:
                 continue
+            if group.kind == "shape":
+                shape = self.layout.shape(group.shape_id)
+                # A group owned by a hidden shape is hidden with it.
+                if shape is None or not self._shape_visible(shape, self.state.export_mode):
+                    continue
             self._draw_highlight_group(painter, group, visible_mesh_ids)
 
     def _draw_highlight_group(self, painter: QPainter, group, visible_mesh_ids: set[str]) -> None:

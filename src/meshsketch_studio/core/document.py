@@ -230,6 +230,10 @@ class HighlightGroup:
     # shape and recomputed whenever that shape moves.
     kind: str = "manual"
     shape_id: str = ""
+    # Fingerprint of the owning shape and the meshes when the refs were last
+    # computed; a change means the overlap must be recomputed and any manual
+    # edits to this group are dropped.
+    source_signature: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -239,6 +243,7 @@ class HighlightGroup:
             "visible": self.visible,
             "kind": self.kind,
             "shape_id": self.shape_id,
+            "source_signature": self.source_signature,
             "refs": refs_to_dict(self.refs),
         }
 
@@ -253,6 +258,7 @@ class HighlightGroup:
             visible=bool(data.get("visible", True)),
             kind=kind if kind in ("manual", "shape") else "manual",
             shape_id=str(data.get("shape_id", "")),
+            source_signature=str(data.get("source_signature", "")),
         )
 
 
@@ -549,6 +555,12 @@ class Layout:
                 mesh_ids.add(ref.mesh_id)
         self.meshes = [m for m in self.meshes if m.id not in whole_mesh]
         self.shapes = [s for s in self.shapes if s.id not in shape_ids]
+        # A highlight group owned by a deleted shape goes with it.
+        if shape_ids:
+            self.highlights = [
+                g for g in self.highlights
+                if not (g.kind == "shape" and g.shape_id in shape_ids)
+            ]
         self.annotations = [a for a in self.annotations if a.id not in annotation_ids]
         live_groups = {g.id for g in self.groups}
         for obj in [*self.meshes, *self.shapes]:
@@ -799,6 +811,31 @@ class Layout:
                 if ref.is_mesh_element and ref.mesh_id == mesh_id and self.normalize_ref(ref) is None
             )
         return lost
+
+    def refresh_shape_highlights(self) -> int:
+        """Recompute the overlap of every shape-owned highlight group.
+
+        A group is only recomputed when its owning shape or one of the meshes
+        actually changed, so manual edits survive while the shape is still and
+        are dropped as soon as it moves.  Returns the number of groups reset.
+        """
+        from .coverage import coverage_refs, shape_signature
+
+        if not any(group.kind == "shape" for group in self.highlights):
+            return 0
+        reset = 0
+        for group in self.highlights:
+            if group.kind != "shape":
+                continue
+            shape = self.shape(group.shape_id)
+            if shape is None:
+                continue
+            signature = shape_signature(self, shape)
+            if signature != group.source_signature:
+                group.refs = coverage_refs(self, shape)
+                group.source_signature = signature
+                reset += 1
+        return reset
 
     def prune_invalid_refs(self) -> int:
         """Drop every stored reference that no longer resolves; returns the count."""

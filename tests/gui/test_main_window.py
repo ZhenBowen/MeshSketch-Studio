@@ -699,3 +699,63 @@ def test_tree_shows_highlight_groups_and_selecting_one_enters_picking(window) ->
     mesh_item.setSelected(True)
     assert window._active_highlight_group == ""
     assert window.view.tools.active_name == "select"
+
+
+def test_shape_highlight_group_fills_itself_from_the_overlap(window) -> None:
+    from meshsketch_studio.core.entities import Shape
+
+    window._add_mesh(Mesh(nx=10, ny=10, dx=10.0, dy=10.0))
+    shape = Shape.from_world_rect(Vec2(0, 0), Vec2(30, 10), "rect")
+    window.view.begin_edit()
+    window.view.document.add_shape(shape)
+    window.view.commit_edit("Add shape")
+
+    window._new_highlight_group(shape.id)
+    layout = window.view.document
+    group = next(g for g in layout.highlights if g.kind == "shape")
+    assert group.shape_id == shape.id
+    assert group.refs, "the overlap must be computed immediately"
+    assert all(r.kind == "cell" for r in group.refs)
+
+
+def test_moving_the_shape_recomputes_and_drops_manual_edits(window) -> None:
+    from meshsketch_studio.core.entities import Shape
+    from meshsketch_studio.core.highlight import toggle
+
+    window._add_mesh(Mesh(nx=10, ny=10, dx=10.0, dy=10.0))
+    shape = Shape.from_world_rect(Vec2(0, 0), Vec2(30, 10), "rect")
+    window.view.begin_edit()
+    window.view.document.add_shape(shape)
+    window.view.commit_edit("Add shape")
+    window._new_highlight_group(shape.id)
+    layout = window.view.document
+    group = next(g for g in layout.highlights if g.kind == "shape")
+
+    # A manual removal while the shape is still.
+    far = Ref.cell(layout.meshes[0].id, 9, 9)
+    window.view.begin_edit()
+    toggle(layout, group, far)
+    window.view.commit_edit("manual")
+    assert far in group.refs
+
+    # Moving the shape recomputes the overlap and drops the manual edit.
+    window.view.begin_edit()
+    shape.move_to(Vec2(0, 50))
+    window.view.commit_edit("Move")
+    assert far not in group.refs
+    assert group.refs, "the new overlap must be computed" 
+
+
+def test_deleting_the_shape_deletes_its_highlight_group(window) -> None:
+    from meshsketch_studio.core.entities import Shape
+
+    window._add_mesh(Mesh(nx=10, ny=10, dx=10.0, dy=10.0))
+    shape = Shape.from_world_rect(Vec2(0, 0), Vec2(30, 10), "rect")
+    window.view.begin_edit()
+    window.view.document.add_shape(shape)
+    window.view.commit_edit("Add shape")
+    window._new_highlight_group(shape.id)
+    assert any(g.kind == "shape" for g in window.view.document.highlights)
+
+    window._delete_refs([Ref.shape(shape.id)])
+    assert not any(g.kind == "shape" for g in window.view.document.highlights)
