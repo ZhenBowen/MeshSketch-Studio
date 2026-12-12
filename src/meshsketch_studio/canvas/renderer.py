@@ -132,10 +132,9 @@ class DocumentRenderer:
     ) -> None:
         """Paint every object in the document's stacking order, bottom to top."""
         export_mode = self.state.export_mode
-        highlighted_mesh_ids = {
-            mesh.id for mesh in self.layout.meshes
-            if self._mesh_visible(mesh, export_mode)
-        }
+        # A highlight belongs to the mesh, not to the mesh's layer: hiding
+        # the grid layer leaves the highlighted cells visible, as before.
+        highlighted_mesh_ids = {mesh.id for mesh in self.layout.meshes if mesh.visible}
         for key in self.layout.stack_order():
             kind, _, object_id = key.partition(":")
             if kind == "mesh":

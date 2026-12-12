@@ -112,6 +112,14 @@ def test_workspace_presets(window) -> None:
     window._apply_preset("full")
     assert window.menuBar().isVisible()
     assert window.properties_panel.isVisible()
+    assert not window.properties_panel.isFloating()
+
+    # the dual-screen preset floats Properties; the others dock it again
+    window._apply_preset("dual")
+    assert window.properties_panel.isFloating()
+    window._apply_preset("comsol")
+    assert not window.properties_panel.isFloating()
+    assert window.layers_panel.isVisible()
 
 
 def test_named_selection_set(window) -> None:

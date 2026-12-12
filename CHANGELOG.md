@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+### Review pass on the fixes above (2026-12-13)
+
+- **The popup is reproduced and gone.** On the real Windows platform, letting
+  go of a dragged shape with the old rebuild code leaves a visible 279 × 836
+  window where the properties panel is, plus a second one — what the screenshot
+  showed. With the fix there is none (`.local/check_flash_native2.py` runs
+  both and prints what it finds).
+- The dual-screen workspace preset floated the properties panel; the dock
+  reorder had swallowed its "float" branch. Fixed and covered by a test.
+- The export preview showed a background the file would not have: only PNG is
+  really transparent, and the vector formats never paint a background. The
+  preview follows the same rule now, and says "nothing is selected" instead of
+  showing the whole drawing when the selection extent is empty.
+- The proposed export name follows the format for the whole project name
+  (`fig.v2.msketch` exports as `fig.v2.png`), and `.jpeg` / `.tiff` count as
+  known extensions when the user types a name.
+- Highlights of a mesh stay visible when the mesh's layer is hidden; the
+  stacking change had made them disappear.
+- A stacking command on a node of another layout does nothing and says
+  nothing; it used to claim the object was "already at the front".
+- The status-bar zoom buttons showed no sign: the theme's side padding left no
+  room inside a 26 px button.
+
+### Tests
+
+- 212 passing (was 208): workspace presets, export name and preview
+  background, highlights under a hidden grid layer, stacking command on
+  another layout.
+
 ### Launch, workspace and docs (2026-12-13)
 
 - **`run.bat` no longer leaves a terminal open.** It starts the windowless

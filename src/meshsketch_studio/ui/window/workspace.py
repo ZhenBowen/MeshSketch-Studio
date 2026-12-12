@@ -91,7 +91,10 @@ class WorkspaceMixin:
         self.properties_panel.setVisible(properties)
         if project:
             self._dock_left_column(layers=layers)
-        elif properties and where == "right":
+        # Where Properties goes is decided after the left column is built:
+        # _dock_left_column docks it beside Project, and a preset that wants
+        # it floating has to float it afterwards.
+        if properties and where == "right":
             self._dock_properties_beside_project()
         elif properties:
             self.properties_panel.setFloating(True)

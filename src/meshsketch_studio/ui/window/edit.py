@@ -90,6 +90,8 @@ class EditMixin:
         layout = self.view.document
         if layout is None or action not in ("up", "down", "top", "bottom"):
             return
+        if key not in layout.stack_order():
+            return      # the node belongs to another layout; nothing to move
         self.view.begin_edit()
         if not layout.stack_move(key, action):
             self.view.cancel_edit()
@@ -556,6 +558,8 @@ class EditMixin:
 
         if self.view.document is None:
             return None
+        if values["bounds"] == "selection" and not self.view.selection:
+            return None      # the export would be refused; nothing to preview
         rect, _viewport = self._export_rect(values)
         if rect.width() <= 0 or rect.height() <= 0:
             return None
@@ -568,7 +572,11 @@ class EditMixin:
         )
         painter = QPainter(image)
         try:
-            if values["transparent"]:
+            # The same rule export_document follows: only PNG can be
+            # transparent, and the vector formats never paint a background.
+            fmt = values.get("format", "png")
+            without_background = fmt in ("svg", "pdf") or (fmt == "png" and values["transparent"])
+            if without_background:
                 self._fill_checker(painter, image.width(), image.height())
             else:
                 image.fill(QColor(values["background"]))
@@ -604,7 +612,8 @@ class EditMixin:
         defaults = {
             "dpi": int(self.settings.get("export.dpi", 300)),
             "transparent": bool(self.settings.get("export.transparent", False)),
-            "path": str(self.current_path.with_suffix("")) if self.current_path else "",
+            # the dialog replaces the project extension with the export one
+            "path": str(self.current_path) if self.current_path else "",
         }
         dialog = ExportDialog(self.tr, defaults, self, preview=self._export_preview)
         if dialog.exec() != ExportDialog.DialogCode.Accepted:

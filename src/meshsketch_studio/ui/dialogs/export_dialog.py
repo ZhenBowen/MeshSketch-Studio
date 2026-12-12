@@ -38,7 +38,7 @@ FORMAT_FILTERS = {
     "dxf": ("DXF drawing (*.dxf)", ".dxf"),
 }
 
-KNOWN_EXTENSIONS = {extension for _filter, extension in FORMAT_FILTERS.values()}
+KNOWN_EXTENSIONS = {extension for _filter, extension in FORMAT_FILTERS.values()} | {".jpeg", ".tiff"}
 
 # EXP-02 content switches: (key, default)
 CONTENT_SWITCHES = (
@@ -93,6 +93,11 @@ class ExportDialog(QDialog):
         self.tr = tr
         defaults = defaults or {}
         self._preview_source = preview
+        # The proposed file name.  Until the user types or browses, the field
+        # follows it and only swaps the last extension for the format's, so a
+        # project called "fig.v2.msketch" exports as "fig.v2.png".
+        self._default_path = str(defaults.get("path", "")).strip()
+        self._path_edited = False
         self.setWindowTitle(tr("dialog.export"))
         self.setModal(True)
         self.setMinimumWidth(520 if preview is None else 520 + PREVIEW_WIDTH + 32)
@@ -124,6 +129,7 @@ class ExportDialog(QDialog):
 
         path_row = QHBoxLayout()
         self.path_edit = QLineEdit(self)
+        self.path_edit.textEdited.connect(self._path_edited_by_user)
         path_row.addWidget(self.path_edit, 1)
         browse = QPushButton("…", self)
         browse.clicked.connect(self._browse)
@@ -221,10 +227,9 @@ class ExportDialog(QDialog):
         self.format_combo.currentIndexChanged.connect(self._format_changed)
         self.bounds_combo.currentIndexChanged.connect(self._format_changed)
         # Show where the file will go instead of leaving the field blank.
-        if not str(defaults.get("path", "")).strip():
-            self.path_edit.setText(
-                default_export_path(FORMAT_FILTERS[self.format_combo.currentData()][1])
-            )
+        self.path_edit.setText(
+            self._path_for_format(FORMAT_FILTERS[self.format_combo.currentData()][1])
+        )
         self._background_changed()
         self._format_changed()
 
@@ -266,10 +271,20 @@ class ExportDialog(QDialog):
             self.note.setText(self.tr("export.note_raster"))
         # The extension has to follow the format, or the file would hold PDF
         # bytes under a .png name.
-        extension = FORMAT_FILTERS[fmt][1]
-        current = self.path_edit.text().strip() or default_export_path(extension)
-        self.path_edit.setText(with_format_extension(current, extension))
+        self.path_edit.setText(self._path_for_format(FORMAT_FILTERS[fmt][1]))
         self._refresh_preview()
+
+    def _path_edited_by_user(self, *_args) -> None:
+        """From here on the file name is the user's, not a proposal."""
+        self._path_edited = True
+
+    def _path_for_format(self, extension: str) -> str:
+        """The file name for the given format."""
+        if not self._path_edited:
+            base = self._default_path or default_export_path(extension)
+            return os.path.splitext(base)[0] + extension
+        current = self.path_edit.text().strip() or default_export_path(extension)
+        return with_format_extension(current, extension)
 
     def _refresh_preview(self, *_args) -> None:
         """Redraw the preview from the options as they stand right now."""
@@ -288,7 +303,11 @@ class ExportDialog(QDialog):
             pixmap = None
         if pixmap is None or pixmap.isNull():
             label.setPixmap(QPixmap())
-            label.setText(self.tr("export.preview_none"))
+            label.setText(self.tr(
+                "export.preview_no_selection"
+                if self.bounds_combo.currentData() == "selection"
+                else "export.preview_none"
+            ))
             return
         label.setText("")
         label.setPixmap(pixmap)
@@ -300,6 +319,7 @@ class ExportDialog(QDialog):
             self, self.tr("dialog.export"), self.path_edit.text(), file_filter
         )
         if path:
+            self._path_edited = True
             self.path_edit.setText(with_format_extension(path, extension))
 
     def options(self) -> dict:
@@ -333,9 +353,5 @@ class ExportDialog(QDialog):
 
     def accept(self) -> None:  # noqa: D401 - Qt override
         extension = FORMAT_FILTERS[self.format_combo.currentData()][1]
-        path = self.path_edit.text().strip()
-        if not path:
-            path = default_export_path(extension)
-        path = with_format_extension(path, extension)
-        self.path_edit.setText(path)
+        self.path_edit.setText(self._path_for_format(extension))
         super().accept()

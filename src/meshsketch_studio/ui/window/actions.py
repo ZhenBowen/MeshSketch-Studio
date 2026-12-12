@@ -381,6 +381,9 @@ class ActionsMixin:
 
         self.zoom_out_button = QPushButton("−", bar)
         self.zoom_out_button.setFixedWidth(26)
+        # A narrow button has no room for the theme's 12 px side padding; the
+        # sign would be clipped away and the button would look empty.
+        self.zoom_out_button.setProperty("compact", True)
         self.zoom_out_button.clicked.connect(self.view.zoom_out)
         self.zoom_slider = QSlider(Qt.Orientation.Horizontal, bar)
         self.zoom_slider.setFixedWidth(130)
@@ -388,6 +391,7 @@ class ActionsMixin:
         self.zoom_slider.valueChanged.connect(self._on_zoom_slider)
         self.zoom_in_button = QPushButton("+", bar)
         self.zoom_in_button.setFixedWidth(26)
+        self.zoom_in_button.setProperty("compact", True)
         self.zoom_in_button.clicked.connect(self.view.zoom_in)
         self.zoom_label = QLabel("100%", bar)
         self.zoom_label.setMinimumWidth(56)

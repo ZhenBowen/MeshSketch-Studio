@@ -8,6 +8,8 @@ here.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -366,6 +368,7 @@ def test_flow_i_export_shows_the_highlights(window, tmp_path) -> None:
 
     # 1. what the dialog previews is drawn with the same switches as the export
     values = {
+        "format": "png",
         "bounds": "drawing", "margin": 0.0, "transparent": False, "background": "#FFFFFF",
         "antialias": True, "custom_bounds": (0.0, 0.0, 100.0, 100.0),
         "include_annotations": True, "include_highlights": True, "include_meshes": True,
@@ -523,8 +526,8 @@ def test_flow_l_tree_keeps_its_open_nodes(window) -> None:
 # ---------------------------------------------------------------------------
 # Flow M: a shape can be put above a highlight
 # ---------------------------------------------------------------------------
-def _cell_pixel(window, mesh, i: int, j: int) -> str:
-    """The colour the renderer paints at the centre of one cell."""
+def _cell_image(window, mesh, i: int, j: int):
+    """A 40 x 40 mm rendering around one cell, one pixel per millimetre."""
     from PySide6.QtCore import QRectF
     from PySide6.QtGui import QColor, QImage, QPainter
 
@@ -533,14 +536,19 @@ def _cell_pixel(window, mesh, i: int, j: int) -> str:
     image.fill(QColor("#FFFFFF"))
     painter = QPainter(image)
     try:
-        # one pixel per millimetre, with the cell centre on the centre pixel
+        # the cell centre lands on the centre pixel
         painter.translate(20 - centre.x, 20 - centre.y)
         rect = QRectF(centre.x - 20, centre.y - 20, 40, 40)
         window.view.renderer.draw(painter, rect, scale=1.0, export_mode=True,
                                   include_highlights=True, include_selection=False)
     finally:
         painter.end()
-    return image.pixelColor(20, 20).name()
+    return image
+
+
+def _cell_pixel(window, mesh, i: int, j: int) -> str:
+    """The colour the renderer paints at the centre of one cell."""
+    return _cell_image(window, mesh, i, j).pixelColor(20, 20).name()
 
 
 def test_flow_m_a_shape_can_be_put_above_a_highlight(window, tmp_path) -> None:
@@ -695,3 +703,124 @@ def test_flow_o_tree_menu_offers_the_stacking_commands(window) -> None:
     # a category node does not get them
     category = find("category", lambda item: str(item.data(0, ROLE_ID)) == "meshes")
     assert not set(commands) & set(menu_for(category))
+
+
+# ---------------------------------------------------------------------------
+# Flow P: the preview shows the background the file will really have
+# ---------------------------------------------------------------------------
+def test_flow_p_preview_background_matches_the_file(window) -> None:
+    from PySide6.QtGui import QImage
+
+    from meshsketch_studio.services.export import ExportOptions, export_document
+
+    window._new_mesh()
+    layout = window.view.document
+    mesh = layout.meshes[0]
+    values = {
+        # a custom extent with room around the grid, so the corner is background
+        "bounds": "custom", "custom_bounds": (-20.0, -20.0, 420.0, 320.0),
+        "margin": 0.0, "transparent": True, "background": "#FFFFFF", "antialias": True,
+        "include_annotations": True, "include_highlights": True, "include_meshes": True,
+        "include_nodes": True, "include_shapes": True, "include_numbering": True,
+        "include_markers": True,
+    }
+
+    def corner(fmt: str) -> str:
+        values["format"] = fmt
+        return window._export_preview(values).toImage().pixelColor(1, 1).name()
+
+    checker, white = "#e5e7eb", "#ffffff"
+    assert corner("png") == checker            # only PNG is really transparent
+    assert corner("jpg") == white              # JPEG cannot be; it is filled
+    assert corner("tiff") == white
+    assert corner("svg") == checker            # vector formats paint no background
+    assert corner("pdf") == checker
+
+    values["transparent"] = False
+    values["background"] = "#123456"
+    assert corner("png") == "#123456"
+    assert corner("svg") == checker
+
+    # and the JPEG file really is opaque
+    rect, viewport = window._export_rect(values)
+    values["format"] = "jpg"
+    values["transparent"] = True
+    values["background"] = "#FFFFFF"
+    options = ExportOptions(fmt="jpg", path=Path(window.settings.path).parent / "bg.jpg",
+                            dpi=96, transparent=True, bounds_mode="custom",
+                            custom_bounds=values["custom_bounds"])
+
+    def paint(painter):
+        window.view.renderer.draw(painter, rect, scale=3.0, export_mode=True,
+                                  include_selection=False)
+
+    result = export_document(layout, options, paint, viewport)
+    image = QImage(str(result.path))
+    assert image.pixelColor(1, 1).alpha() == 255
+    assert image.pixelColor(1, 1).name() == white
+
+
+def test_flow_p_preview_of_an_empty_selection_is_empty(window) -> None:
+    window._new_mesh()
+    window.view.clear_selection()
+    values = {
+        "bounds": "selection", "margin": 0.0, "transparent": False, "background": "#FFFFFF",
+        "antialias": True, "custom_bounds": (0.0, 0.0, 100.0, 100.0),
+        "format": "png",
+        "include_annotations": True, "include_highlights": True, "include_meshes": True,
+        "include_nodes": True, "include_shapes": True, "include_numbering": True,
+        "include_markers": True,
+    }
+    assert window._export_preview(values) is None
+    window.view.set_selection({Ref.mesh(window.view.document.meshes[0].id)})
+    assert window._export_preview(values) is not None
+
+
+# ---------------------------------------------------------------------------
+# Flow Q: hiding the grid layer keeps the highlighted cells
+# ---------------------------------------------------------------------------
+def test_flow_q_hiding_the_grid_layer_keeps_the_highlights(window) -> None:
+    window._new_mesh()
+    layout = window.view.document
+    mesh = layout.meshes[0]
+    window._on_category_action("new_highlight", "")
+    group = layout.highlights[0]
+    group.color = "#FF0000"
+    window.view.begin_edit()
+    for (i, j) in ((2, 2), (3, 2), (4, 2), (2, 3), (3, 3)):
+        group.refs.append(Ref.cell(mesh.id, i, j))
+    window.view.commit_edit("mark")
+    window._on_highlight_group_selected("")
+    assert _count_pixels(_cell_image(window, mesh, 3, 3), "#FF0000") > 0
+
+    # the grid's own layer is switched off: grid lines go, highlights stay
+    window.view.begin_edit()
+    layout.object_layer(mesh).visible = False
+    window.view.commit_edit("Hide grid layer")
+    image = _cell_image(window, mesh, 3, 3)
+    assert _count_pixels(image, "#FF0000") > 0
+    assert _count_pixels(image, "#1f3864", tolerance=10) == 0     # no grid line in the cell
+
+
+# ---------------------------------------------------------------------------
+# Flow R: a node of another layout is left alone, without a wrong message
+# ---------------------------------------------------------------------------
+def test_flow_r_stack_command_on_another_layout_is_ignored(window, monkeypatch) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    window._new_mesh()
+    first = window.view.document
+    other_key = f"mesh:{first.meshes[0].id}"
+    window._new_layout()
+    second = window.view.document
+    assert second is not first
+
+    popups: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information",
+                        lambda *args, **kwargs: popups.append(args[2]))
+    steps = window.view.undo_stack.count
+    window.project_panel.stackAction.emit("top", other_key)
+    assert popups == []
+    assert window.view.undo_stack.count == steps
+    assert second.stack_order() == second.stack_order()
+    assert second.stack == []

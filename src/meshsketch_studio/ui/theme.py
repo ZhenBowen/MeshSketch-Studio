@@ -54,6 +54,7 @@ QPushButton {
     background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 4px; padding: 5px 12px;
 }
 QPushButton:hover { background: #F2F5F9; }
+QPushButton[compact="true"] { padding: 2px 0px; font-size: 15px; }
 QPushButton:default { background: #2F80ED; color: #FFFFFF; border: 1px solid #2F80ED; }
 QPushButton:default:hover { background: #1D6EDC; }
 QToolButton { border: none; border-radius: 3px; padding: 3px; }

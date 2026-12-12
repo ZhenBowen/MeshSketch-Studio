@@ -6,7 +6,7 @@
 ![python](https://img.shields.io/badge/python-3.11-3776AB)
 ![Qt](https://img.shields.io/badge/PySide6-6.6-41CD52)
 ![platform](https://img.shields.io/badge/platform-Windows-0078D6)
-![tests](https://img.shields.io/badge/tests-208%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-212%20passing-brightgreen)
 ![offline](https://img.shields.io/badge/offline-no%20telemetry-555)
 
 **简体中文** · [English](docs/USER_GUIDE_en.md)
@@ -75,7 +75,7 @@ run.bat
 "<你的 python 3.11>" -m pytest -q
 ```
 
-208 项测试，覆盖网格拓扑与正方形硬约束、几何数学、命中与穿透选择、撤销、
+212 项测试，覆盖网格拓扑与正方形硬约束、几何数学、命中与穿透选择、撤销、
 工程读写、导出尺寸与内容开关，以及按真实操作流程驱动的端到端用例。
 
 ## 代码结构

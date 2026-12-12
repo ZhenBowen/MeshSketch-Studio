@@ -76,16 +76,32 @@ def test_export_dialog_includes_highlights_by_default(qtbot) -> None:
     assert dialog.options()["include_highlights"] is True
 
 
-def test_export_dialog_extension_follows_the_format(qtbot, tmp_path) -> None:
-    dialog = ExportDialog(Translator("en"))
+def test_export_dialog_name_follows_the_format_until_edited(qtbot, tmp_path) -> None:
+    # 1. a proposed name keeps everything but the last extension
+    dialog = ExportDialog(Translator("en"), {"path": str(tmp_path / "fig.v2.msketch")})
     qtbot.addWidget(dialog)
-    dialog.path_edit.setText(str(tmp_path / "figure.png"))
+    assert dialog.path_edit.text() == str(tmp_path / "fig.v2.png")
     dialog.format_combo.setCurrentIndex(dialog.format_combo.findData("pdf"))
-    assert dialog.path_edit.text() == str(tmp_path / "figure.pdf")
+    assert dialog.path_edit.text() == str(tmp_path / "fig.v2.pdf")
+
+    # 2. once the user types, only a known export extension is swapped
+    def type_name(dialog, name: str) -> None:
+        dialog.path_edit.setText(name)
+        dialog.path_edit.textEdited.emit(name)      # setText alone is not typing
+
+    type_name(dialog, str(tmp_path / "figure.jpeg"))
+    dialog.format_combo.setCurrentIndex(dialog.format_combo.findData("png"))
+    assert dialog.path_edit.text() == str(tmp_path / "figure.png")
+
     # a name the user chose themselves keeps its extension
-    dialog.path_edit.setText(str(tmp_path / "figure.dat"))
+    type_name(dialog, str(tmp_path / "figure.dat"))
     dialog.format_combo.setCurrentIndex(dialog.format_combo.findData("svg"))
     assert dialog.path_edit.text() == str(tmp_path / "figure.dat")
+
+    # clearing the field and pressing OK goes to the default location
+    type_name(dialog, "")
+    dialog.accept()
+    assert dialog.path_edit.text().endswith("meshsketch_export.svg")
 
 
 def test_export_dialog_preview_follows_the_options(qtbot) -> None:
