@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRectF, Qt, QTimer
@@ -129,6 +130,7 @@ class MainWindow(QMainWindow):
         self._shortcut_conflicts = find_shortcut_conflicts(self._actions.values())
         self._build_menus()
         self._build_toolbar()
+        self._build_layout_tabs()
         self._build_statusbar()
 
         # -- signals ----------------------------------------------------
@@ -476,9 +478,6 @@ class MainWindow(QMainWindow):
             toolbar.addAction(self._actions[key])
         toolbar.addAction(self._actions["action.new_mesh"])
         toolbar.addSeparator()
-        for key in ("action.zoom_in", "action.zoom_out", "action.fit"):
-            toolbar.addAction(self._actions[key])
-        toolbar.addSeparator()
         # SEL-01: the current selection category and sub-type are always visible.
         toolbar.addWidget(QLabel(self.tr("filter.category") + " ", toolbar))
         self._filter_category_combo = QComboBox(toolbar)
@@ -498,23 +497,113 @@ class MainWindow(QMainWindow):
             )
         )
         toolbar.addWidget(self._filter_subtype_combo)
-        toolbar.addSeparator()
-        for key in ("action.snap_toggle", "action.settings"):
-            toolbar.addAction(self._actions[key])
         self._sync_filter_widgets()
 
+    def _build_layout_tabs(self) -> None:
+        """A tab per layout, placed between the toolbar and the docks."""
+        from PySide6.QtWidgets import QTabBar
+
+        holder = QToolBar("Layouts", self)
+        holder.setObjectName("LayoutTabs")
+        holder.setMovable(False)
+        holder.setFloatable(False)
+        holder.setStyleSheet("QToolBar { border: none; }")
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, holder)
+        self._layout_tabs = QTabBar(holder)
+        self._layout_tabs.setDrawBase(False)
+        self._layout_tabs.setExpanding(False)
+        self._layout_tabs.setMovable(False)
+        self._layout_tabs.setTabsClosable(True)
+        self._layout_tabs.currentChanged.connect(self._on_layout_tab_changed)
+        self._layout_tabs.tabCloseRequested.connect(self._on_layout_tab_closed)
+        holder.addWidget(self._layout_tabs)
+        holder.addWidget(QLabel("  ", holder))
+
+    def _rebuild_layout_tabs(self) -> None:
+        tabs = getattr(self, "_layout_tabs", None)
+        if tabs is None or self.project is None:
+            return
+        tabs.blockSignals(True)
+        try:
+            while tabs.count():
+                tabs.removeTab(0)
+            active = 0
+            for index, layout in enumerate(self.project.layouts):
+                tabs.addTab(layout.name)
+                if layout.id == self.project.active_layout_id:
+                    active = index
+            tabs.setCurrentIndex(active)
+        finally:
+            tabs.blockSignals(False)
+
+    def _on_layout_tab_changed(self, index: int) -> None:
+        if self.project is None or index < 0:
+            return
+        if index >= len(self.project.layouts):
+            return
+        layout = self.project.layouts[index]
+        if layout.id == self.project.active_layout_id:
+            return
+        self._activate_layout(layout)
+
+    def _on_layout_tab_closed(self, index: int) -> None:
+        if self.project is None or len(self.project.layouts) <= 1:
+            self.statusBar().showMessage(self.tr("message.last_layout"), 3000)
+            return
+        layout = self.project.layouts[index]
+        self.project.layouts = [l for l in self.project.layouts if l.id != layout.id]
+        self.project.active_layout_id = self.project.layouts[0].id
+        self._undo_stacks.pop(layout.id, None)
+        self._activate_layout(self.project.layouts[0])
+
     def _build_statusbar(self) -> None:
+        from PySide6.QtWidgets import QPushButton, QSlider
+
         bar = QStatusBar(self)
         self.setStatusBar(bar)
         self.coords_label = QLabel("X 0.000   Y 0.000 mm", bar)
         self.coords_label.setMinimumWidth(220)
-        self.zoom_label = QLabel("100%", bar)
-        self.zoom_label.setMinimumWidth(80)
         self.objects_label = QLabel("", bar)
         self.objects_label.setMinimumWidth(220)
+
+        self.snap_label = QLabel("", bar)
+        self.snap_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.snap_label.mousePressEvent = lambda _event: self._toggle_snap(
+            not bool(self.view.settings.get("snap_enabled", True))
+        )
+        self._sync_snap_label()
+
+        self.zoom_out_button = QPushButton("−", bar)
+        self.zoom_out_button.setFixedWidth(26)
+        self.zoom_out_button.clicked.connect(self.view.zoom_out)
+        self.zoom_slider = QSlider(Qt.Orientation.Horizontal, bar)
+        self.zoom_slider.setFixedWidth(130)
+        self.zoom_slider.setRange(0, 1000)
+        self.zoom_slider.valueChanged.connect(self._on_zoom_slider)
+        self.zoom_in_button = QPushButton("+", bar)
+        self.zoom_in_button.setFixedWidth(26)
+        self.zoom_in_button.clicked.connect(self.view.zoom_in)
+        self.zoom_label = QLabel("100%", bar)
+        self.zoom_label.setMinimumWidth(56)
+        self.fit_button = QPushButton(self.tr("action.fit"), bar)
+        self.fit_button.clicked.connect(self.view.zoom_to_fit)
+
         bar.addWidget(self.coords_label)
-        bar.addPermanentWidget(self.objects_label)
+        bar.addWidget(self.objects_label)
+        bar.addPermanentWidget(self.snap_label)
+        bar.addPermanentWidget(self.zoom_out_button)
+        bar.addPermanentWidget(self.zoom_slider)
+        bar.addPermanentWidget(self.zoom_in_button)
         bar.addPermanentWidget(self.zoom_label)
+        bar.addPermanentWidget(self.fit_button)
+
+    def _sync_snap_label(self) -> None:
+        on = bool(self.view.settings.get("snap_enabled", True))
+        self.snap_label.setText(self.tr("status.snap_on" if on else "status.snap_off"))
+
+    def _on_zoom_slider(self, value: int) -> None:
+        # The slider is logarithmic between 1 % and 10000 %.
+        self.view.set_zoom(10 ** (value / 250.0))
 
     # ------------------------------------------------------------------
     # retranslation / theme
@@ -1222,7 +1311,7 @@ class MainWindow(QMainWindow):
             return
         layout = self.view.document
         mesh.name = layout.unique_name(mesh.name)
-        mesh.layer_id = layout.default_layer().id
+        mesh.layer_id = layout.layer_for("grid_line").id
         self.view.begin_edit()
         layout.add_mesh(mesh)
         self.view.commit_edit("Add mesh")
@@ -1601,6 +1690,11 @@ class MainWindow(QMainWindow):
     def _toggle_snap(self, checked: bool) -> None:
         self.view.settings["snap_enabled"] = bool(checked)
         self.settings.set("snap.enabled", bool(checked))
+        action = self._actions.get("action.snap_toggle")
+        if action is not None:
+            action.setChecked(bool(checked))
+        if hasattr(self, "snap_label"):
+            self._sync_snap_label()
 
     def _toggle_rulers(self, checked: bool) -> None:
         self.settings.set("canvas.show_rulers", bool(checked))
@@ -2064,6 +2158,7 @@ class MainWindow(QMainWindow):
             self.properties_panel.refresh(self.view.document, set(self.view.selection),
                                           self._active_highlight_group)
             self._rebuild_layouts_menu()
+            self._rebuild_layout_tabs()
             if getattr(self, "_selection_sets_menu", None) is not None:
                 self._rebuild_selection_sets_menu()
             if getattr(self, "_highlight_menu", None) is not None:
@@ -2096,6 +2191,11 @@ class MainWindow(QMainWindow):
 
     def _update_zoom_label(self, value: float) -> None:
         self.zoom_label.setText(f"{value * 100:.0f}%")
+        slider = getattr(self, "zoom_slider", None)
+        if slider is not None:
+            slider.blockSignals(True)
+            slider.setValue(int(round(250.0 * math.log10(max(value, 1e-6)))))
+            slider.blockSignals(False)
 
     def _update_coordinates(self, x: float, y: float) -> None:
         self.coords_label.setText(f"X {x:.3f}   Y {y:.3f} mm")

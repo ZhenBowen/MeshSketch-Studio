@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+### Batch 4 — layout aligned with the reference design
+
+- A tab bar between the toolbar and the docks, one tab per layout; tabs can be
+  switched and closed.
+- The toolbar is reduced to the drawing tools and the two-layer selection
+  target. Highlighting, "disable all", "add to selection set" and export moved
+  to the project tree and the menus; snapping moved to a clickable status-bar
+  label.
+- The layers dock is now a table with one row per layer and four independent
+  switches (显示 / 锁定 / 可选 / 导出). New layouts start with the six default
+  layers UI-07 asks for, and meshes, shapes and annotations land on the layer
+  meant for them.
+- The canvas gained a scale bar and a colour legend for the visible highlight
+  groups; the status bar gained a zoom slider, −/+ buttons and "适应".
+- Fixed a crash that occurred as soon as grid numbering or a text annotation
+  was switched on: the renderer built a device-less `QFontMetricsF`, which
+  crashes when no font database is available. It now uses the painter's own
+  metrics.
+
+### Tests
+
+- 177 passing (was 169).
+
 ### Batch 3 — shape-owned highlight groups
 
 - Right-clicking a shape node offers "新建高亮组", which hangs a group under

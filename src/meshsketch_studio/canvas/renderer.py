@@ -16,7 +16,6 @@ from PySide6.QtGui import (
     QBrush,
     QColor,
     QFont,
-    QFontMetricsF,
     QPainter,
     QPainterPath,
     QPen,
@@ -285,7 +284,9 @@ class DocumentRenderer:
         font.setPixelSize(max(1, round(mesh.style.number_font_size)))
         painter.setFont(font)
         painter.setPen(QPen(qcolor(mesh.style.line_color)))
-        metrics = QFontMetricsF(font)
+        # Bound to the paint device; a standalone QFontMetricsF crashes
+        # when no font database is available.
+        metrics = painter.fontMetrics()
         if mesh.style.show_node_numbers and cell_px >= 14:
             i0 = max(0, int(math.floor(lx0 / mesh.dx)))
             i1 = min(mesh.nx, int(math.ceil(lx1 / mesh.dx)))
@@ -761,7 +762,9 @@ class DocumentRenderer:
         style = annotation.style
         font = self._font(annotation)
         painter.setFont(font)
-        metrics = QFontMetricsF(font)
+        # Bound to the paint device; a standalone QFontMetricsF crashes
+        # when no font database is available.
+        metrics = painter.fontMetrics()
         lines = (annotation.text or " ").split("\n")
         line_height = metrics.lineSpacing()
         x = annotation.pos.x
@@ -839,7 +842,9 @@ class DocumentRenderer:
         painter.setFont(font)
         painter.setPen(qcolor(style.color))
         mid = (a + b) / 2
-        metrics = QFontMetricsF(font)
+        # Bound to the paint device; a standalone QFontMetricsF crashes
+        # when no font database is available.
+        metrics = painter.fontMetrics()
         self._text_at(painter, mid.x - metrics.horizontalAdvance(text) / 2, mid.y + style.font_size * 0.25, text)
 
     def _draw_numbering(self, painter: QPainter, annotation: Annotation) -> None:
@@ -852,7 +857,9 @@ class DocumentRenderer:
         font.setBold(True)
         painter.setFont(font)
         painter.setPen(qcolor(style.color))
-        metrics = QFontMetricsF(font)
+        # Bound to the paint device; a standalone QFontMetricsF crashes
+        # when no font database is available.
+        metrics = painter.fontMetrics()
         text = annotation.text or "1"
         self._text_at(
             painter,

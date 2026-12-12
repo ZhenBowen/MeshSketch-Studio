@@ -1,18 +1,21 @@
-"""Layers dock: stacking, visibility, locking and opacity."""
+"""Layers dock: one row per layer with its four independent switches.
+
+Columns are 图层 / 显示 / 锁定 / 可选 / 导出, so every layer's state is visible
+at a glance instead of only for the selected row.
+"""
 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox,
-    QComboBox,
     QDockWidget,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
-    QListWidget,
-    QListWidgetItem,
+    QPushButton,
     QSlider,
-    QToolButton,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -20,6 +23,20 @@ from PySide6.QtWidgets import (
 from ...canvas.view import CanvasView
 from ...core.document import Layout
 from ...core.layers import Layer
+
+COLUMN_NAME = 0
+COLUMN_VISIBLE = 1
+COLUMN_LOCKED = 2
+COLUMN_SELECTABLE = 3
+COLUMN_EXPORT = 4
+
+# column -> Layer attribute
+COLUMN_ATTRS = {
+    COLUMN_VISIBLE: "visible",
+    COLUMN_LOCKED: "edit_locked",
+    COLUMN_SELECTABLE: "selectable",
+    COLUMN_EXPORT: "export_enabled",
+}
 
 
 class LayersPanel(QDockWidget):
@@ -40,140 +57,94 @@ class LayersPanel(QDockWidget):
         root.setContentsMargins(4, 4, 4, 4)
         root.setSpacing(4)
 
-        bar = QHBoxLayout()
-        bar.setSpacing(2)
-        self.add_button = QToolButton(container)
-        self.add_button.setText("＋")
-        self.add_button.setToolTip(tr("panel.add_layer"))
-        self.add_button.clicked.connect(self._add_layer)
-        bar.addWidget(self.add_button)
-        self.remove_button = QToolButton(container)
-        self.remove_button.setText("－")
-        self.remove_button.setToolTip(tr("panel.remove_layer"))
-        self.remove_button.clicked.connect(self._remove_layer)
-        bar.addWidget(self.remove_button)
-        self.up_button = QToolButton(container)
-        self.up_button.setText("↑")
-        self.up_button.setToolTip(tr("panel.layer_up"))
-        self.up_button.clicked.connect(lambda: self._move_layer(+1))
-        bar.addWidget(self.up_button)
-        self.down_button = QToolButton(container)
-        self.down_button.setText("↓")
-        self.down_button.setToolTip(tr("panel.layer_down"))
-        self.down_button.clicked.connect(lambda: self._move_layer(-1))
-        bar.addWidget(self.down_button)
-        bar.addStretch(1)
-        root.addLayout(bar)
-
-        self.list = QListWidget(container)
-        self.list.setSelectionMode(QListWidget.SelectionMode.SingleSelection)
-        self.list.currentItemChanged.connect(self._on_current_changed)
-        self.list.itemChanged.connect(self._on_item_changed)
-        root.addWidget(self.list, 1)
-
-        flags = QHBoxLayout()
-        self.visible_check = QCheckBox(tr("property.visible"), container)
-        self.visible_check.toggled.connect(self._on_visible_toggled)
-        flags.addWidget(self.visible_check)
-        self.locked_check = QCheckBox(tr("property.locked"), container)
-        self.locked_check.toggled.connect(self._on_locked_toggled)
-        flags.addWidget(self.locked_check)
-        flags.addStretch(1)
-        root.addLayout(flags)
-
-        self.selectable_check = QCheckBox("Selectable / 可选中", container)
-        self.selectable_check.toggled.connect(self._on_selectable_toggled)
-        root.addWidget(self.selectable_check)
-        self.export_check = QCheckBox("Export / 参与导出", container)
-        self.export_check.toggled.connect(self._on_export_toggled)
-        root.addWidget(self.export_check)
+        self.table = QTreeWidget(container)
+        self.table.setColumnCount(5)
+        self.table.setHeaderLabels([
+            tr("panel.layer_name"), tr("panel.layer_visible"), tr("panel.layer_locked"),
+            tr("panel.layer_selectable"), tr("panel.layer_export"),
+        ])
+        self.table.setRootIsDecorated(False)
+        self.table.setUniformRowHeights(True)
+        self.table.setSelectionMode(QTreeWidget.SelectionMode.SingleSelection)
+        header = self.table.header()
+        header.setSectionResizeMode(COLUMN_NAME, QHeaderView.ResizeMode.Stretch)
+        for column in (COLUMN_VISIBLE, COLUMN_LOCKED, COLUMN_SELECTABLE, COLUMN_EXPORT):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.itemChanged.connect(self._on_item_changed)
+        self.table.currentItemChanged.connect(lambda *_: self._sync_controls())
+        root.addWidget(self.table, 1)
 
         opacity_row = QHBoxLayout()
         opacity_row.addWidget(QLabel(tr("panel.opacity"), container))
         self.opacity = QSlider(Qt.Orientation.Horizontal, container)
         self.opacity.setRange(0, 100)
-        self.opacity.setValue(100)
         self.opacity.valueChanged.connect(self._on_opacity_changed)
         opacity_row.addWidget(self.opacity, 1)
         self.opacity_label = QLabel("100%", container)
         opacity_row.addWidget(self.opacity_label)
         root.addLayout(opacity_row)
 
+        buttons = QHBoxLayout()
+        self.add_button = QPushButton(tr("panel.layer_add"), container)
+        self.add_button.clicked.connect(self._add_layer)
+        buttons.addWidget(self.add_button)
+        self.remove_button = QPushButton(tr("panel.layer_remove"), container)
+        self.remove_button.clicked.connect(self._remove_layer)
+        buttons.addWidget(self.remove_button)
+        root.addLayout(buttons)
+
         self.setWidget(container)
-        self.setEnabled(False)
 
     # ------------------------------------------------------------------
     def refresh(self, layout: Layout | None) -> None:
-        # A rebuild is normally triggered from a list item's own signal, so
-        # the outer _commit refreshes once the handler has unwound.
+        # A rebuild is normally triggered from an item's own signal, so the
+        # outer _commit refreshes once the handler has unwound.
         if self._committing:
             return
         self._layout = layout
         self._refreshing = True
-        self.list.clear()
+        self.table.clear()
         if layout is None:
             self.setEnabled(False)
             self._refreshing = False
             return
         self.setEnabled(True)
         for layer in sorted(layout.layers, key=lambda item: item.order, reverse=True):
-            item = QListWidgetItem(self._layer_label(layer))
-            item.setData(Qt.ItemDataRole.UserRole, layer.id)
+            item = QTreeWidgetItem(self.table, [layer.name, "", "", "", ""])
+            item.setData(COLUMN_NAME, Qt.ItemDataRole.UserRole, layer.id)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(
-                Qt.CheckState.Checked if layer.visible else Qt.CheckState.Unchecked
-            )
-            self.list.addItem(item)
-        if self.list.count():
-            self.list.setCurrentRow(0)
+            for column, attr in COLUMN_ATTRS.items():
+                item.setCheckState(
+                    column,
+                    Qt.CheckState.Checked if getattr(layer, attr) else Qt.CheckState.Unchecked,
+                )
+            if layer.edit_locked:
+                item.setForeground(COLUMN_NAME, Qt.GlobalColor.gray)
+        if self.table.topLevelItemCount():
+            self.table.setCurrentItem(self.table.topLevelItem(0))
         self._refreshing = False
         self._sync_controls()
 
-    def _layer_label(self, layer: Layer) -> str:
-        marks = []
-        if layer.edit_locked:
-            marks.append("🔒")
-        if not layer.selectable:
-            marks.append("∅")
-        suffix = f"  {' '.join(marks)}" if marks else ""
-        return f"{layer.name}{suffix}"
-
     def _current_layer(self) -> Layer | None:
-        if self._layout is None:
+        item = self.table.currentItem()
+        if item is None or self._layout is None:
             return None
-        item = self.list.currentItem()
-        if item is None:
-            return None
-        layer_id = item.data(Qt.ItemDataRole.UserRole)
-        return self._layout.layer(layer_id)
-
-    def _on_current_changed(self, _current, _previous) -> None:
-        self._sync_controls()
+        layer_id = item.data(COLUMN_NAME, Qt.ItemDataRole.UserRole)
+        return self._layout.layer(layer_id) if layer_id else None
 
     def _sync_controls(self) -> None:
         layer = self._current_layer()
         enabled = layer is not None
-        for widget in (
-            self.visible_check,
-            self.locked_check,
-            self.selectable_check,
-            self.export_check,
-            self.opacity,
-            self.remove_button,
-            self.up_button,
-            self.down_button,
-        ):
-            widget.setEnabled(enabled)
+        self.opacity.setEnabled(enabled)
+        self.remove_button.setEnabled(enabled)
         if layer is None:
             return
         self._refreshing = True
-        self.visible_check.setChecked(layer.visible)
-        self.locked_check.setChecked(layer.edit_locked)
-        self.selectable_check.setChecked(layer.selectable)
-        self.export_check.setChecked(layer.export_enabled)
-        self.opacity.setValue(int(round(layer.opacity * 100)))
-        self.opacity_label.setText(f"{self.opacity.value()}%")
-        self._refreshing = False
+        try:
+            self.opacity.setValue(int(round(layer.opacity * 100)))
+            self.opacity_label.setText(f"{self.opacity.value()}%")
+        finally:
+            self._refreshing = False
 
     # ------------------------------------------------------------------
     def _commit(self, label: str) -> None:
@@ -185,58 +156,22 @@ class LayersPanel(QDockWidget):
             self._committing = False
         self.refresh(self._layout)
 
-    def _on_item_changed(self, item: QListWidgetItem) -> None:
-        if self._refreshing or self._layout is None:
+    def _on_item_changed(self, item: QTreeWidgetItem, column: int) -> None:
+        if self._refreshing or column not in COLUMN_ATTRS:
             return
-        layer = self._layout.layer(item.data(Qt.ItemDataRole.UserRole))
+        layer_id = item.data(COLUMN_NAME, Qt.ItemDataRole.UserRole)
+        if self._layout is None or not layer_id:
+            return
+        layer = self._layout.layer(layer_id)
         if layer is None:
             return
-        visible = item.checkState() == Qt.CheckState.Checked
-        if visible == layer.visible:
+        attr = COLUMN_ATTRS[column]
+        value = item.checkState(column) == Qt.CheckState.Checked
+        if getattr(layer, attr) == value:
             return
         self.view.begin_edit()
-        layer.visible = visible
-        self._commit("Layer visibility")
-
-    def _on_visible_toggled(self, checked: bool) -> None:
-        if self._refreshing:
-            return
-        layer = self._current_layer()
-        if layer is None or layer.visible == checked:
-            return
-        self.view.begin_edit()
-        layer.visible = checked
-        self._commit("Layer visibility")
-
-    def _on_locked_toggled(self, checked: bool) -> None:
-        if self._refreshing:
-            return
-        layer = self._current_layer()
-        if layer is None or layer.edit_locked == checked:
-            return
-        self.view.begin_edit()
-        layer.edit_locked = checked
-        self._commit("Layer lock")
-
-    def _on_selectable_toggled(self, checked: bool) -> None:
-        if self._refreshing:
-            return
-        layer = self._current_layer()
-        if layer is None or layer.selectable == checked:
-            return
-        self.view.begin_edit()
-        layer.selectable = checked
-        self._commit("Layer selectable")
-
-    def _on_export_toggled(self, checked: bool) -> None:
-        if self._refreshing:
-            return
-        layer = self._current_layer()
-        if layer is None or layer.export_enabled == checked:
-            return
-        self.view.begin_edit()
-        layer.export_enabled = checked
-        self._commit("Layer export")
+        setattr(layer, attr, value)
+        self._commit("Layer setting")
 
     def _on_opacity_changed(self, value: int) -> None:
         self.opacity_label.setText(f"{value}%")
@@ -258,59 +193,34 @@ class LayersPanel(QDockWidget):
         name = self._layout.unique_name(f"Layer {order + 1}")
         self._layout.layers.append(Layer(name=name, order=order))
         self.view.commit_edit("Add layer")
-        self.refresh(self._layout)
         self.view.viewport().update()
+        self.refresh(self._layout)
 
     def _remove_layer(self) -> None:
-        if self._layout is None:
-            return
         layer = self._current_layer()
-        if layer is None:
+        if layer is None or self._layout is None:
             return
         if len(self._layout.layers) <= 1:
-            self.view.statusMessage.emit(self.tr("message.last_layout"))
-            return
-        used = any(
-            obj.layer_id == layer.id
-            for obj in (
-                list(self._layout.meshes)
-                + list(self._layout.shapes)
-                + list(self._layout.annotations)
-            )
-        )
-        if used:
-            self.view.statusMessage.emit(self.tr("message.layer_in_use"))
+            self.view.statusMessage.emit(self.tr("message.last_layer"))
             return
         self.view.begin_edit()
-        self._layout.layers.remove(layer)
-        for index, item in enumerate(sorted(self._layout.layers, key=lambda ly: ly.order)):
-            item.order = index
+        self._layout.layers = [l for l in self._layout.layers if l.id != layer.id]
+        fallback = self._layout.default_layer().id
+        for obj in [*self._layout.meshes, *self._layout.shapes, *self._layout.annotations]:
+            if obj.layer_id == layer.id:
+                obj.layer_id = fallback
         self.view.commit_edit("Remove layer")
-        self.refresh(self._layout)
         self.view.viewport().update()
-
-    def _move_layer(self, direction: int) -> None:
-        if self._layout is None:
-            return
-        layer = self._current_layer()
-        if layer is None:
-            return
-        ordered = sorted(self._layout.layers, key=lambda item: item.order)
-        index = ordered.index(layer)
-        target = index + direction
-        if not 0 <= target < len(ordered):
-            return
-        self.view.begin_edit()
-        ordered[index], ordered[target] = ordered[target], ordered[index]
-        for position, item in enumerate(ordered):
-            item.order = position
-        self._layout.layers = ordered
-        self.view.commit_edit("Reorder layers")
         self.refresh(self._layout)
-        self.view.viewport().update()
 
     def retranslate(self, tr) -> None:
         self.tr = tr
         self.setWindowTitle(tr("panel.layers"))
-        self.visible_check.setText(tr("property.visible"))
-        self.locked_check.setText(tr("property.locked"))
+        self.table.setHeaderLabels([
+            tr("panel.layer_name"), tr("panel.layer_visible"), tr("panel.layer_locked"),
+            tr("panel.layer_selectable"), tr("panel.layer_export"),
+        ])
+        self.add_button.setText(tr("panel.layer_add"))
+        self.remove_button.setText(tr("panel.layer_remove"))
+        if self._layout is not None:
+            self.refresh(self._layout)

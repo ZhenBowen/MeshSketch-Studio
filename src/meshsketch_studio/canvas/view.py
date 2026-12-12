@@ -566,6 +566,67 @@ class CanvasView(QGraphicsView):
                 pass
         if self.settings.get("show_rulers", True):
             self._draw_rulers(painter)
+        self._draw_scale_bar(painter)
+        self._draw_legend(painter)
+
+    def _draw_scale_bar(self, painter: QPainter) -> None:
+        """A bar in the lower-left corner showing a round world length."""
+        scale = self.pixels_per_mm
+        if scale <= 0:
+            return
+        target = 120.0 / scale                     # aim for roughly 120 px
+        steps = (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000)
+        length = min(steps, key=lambda s: abs(s - target))
+        viewport = self.viewport().rect()
+        x0 = 40.0
+        y0 = viewport.height() - 30.0
+        painter.save()
+        painter.resetTransform()
+        pen = QPen(QColor("#1F2933"))
+        pen.setWidthF(2.0)
+        painter.setPen(pen)
+        width = length * scale
+        painter.drawLine(QPointF(x0, y0), QPointF(x0 + width, y0))
+        painter.drawLine(QPointF(x0, y0 - 6), QPointF(x0, y0 + 6))
+        painter.drawLine(QPointF(x0 + width, y0 - 6), QPointF(x0 + width, y0 + 6))
+        font = QFont()
+        font.setPointSizeF(9.0)
+        painter.setFont(font)
+        painter.drawText(QPointF(x0 + 8, y0 - 8), f"{length:g} mm")
+        painter.restore()
+
+    def _draw_legend(self, painter: QPainter) -> None:
+        """Colour key for the visible highlight groups, lower-right corner."""
+        if self.document is None:
+            return
+        groups = [g for g in self.document.highlights if g.visible]
+        if not groups:
+            return
+        font = QFont()
+        font.setPointSizeF(9.0)
+        painter.save()
+        painter.resetTransform()
+        painter.setFont(font)
+        # painter.fontMetrics() is bound to the paint device; a standalone
+        # QFontMetricsF has no device and crashes on the offscreen platform.
+        metrics = painter.fontMetrics()
+        viewport = self.viewport().rect()
+        row_height = 18.0
+        width = max(metrics.horizontalAdvance(g.name) for g in groups) + 34.0
+        height = row_height * len(groups) + 10.0
+        x0 = viewport.width() - width - 16.0
+        y0 = viewport.height() - height - 16.0
+        painter.setPen(QPen(QColor("#CBD5E1")))
+        painter.setBrush(QColor(255, 255, 255, 235))
+        painter.drawRoundedRect(QRectF(x0, y0, width, height), 5, 5)
+        for index, group in enumerate(groups):
+            y = y0 + 8.0 + index * row_height
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(group.color))
+            painter.drawRect(QRectF(x0 + 8, y, 14, 11))
+            painter.setPen(QColor("#1F2933"))
+            painter.drawText(QPointF(x0 + 28, y + 10), group.name)
+        painter.restore()
 
     @staticmethod
     def _ruler_step(scale: float, target_px: float = 72.0) -> float:

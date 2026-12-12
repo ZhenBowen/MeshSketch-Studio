@@ -33,7 +33,8 @@ def test_hit_test_opaque_shape_does_not_hide_grid_a11() -> None:
 
 def test_hit_test_respects_selectable_and_visible() -> None:
     layout = sample_layout()
-    layer = layout.default_layer()
+    # The mesh lives on the grid-line layer, not on the lowest one.
+    layer = layout.object_layer(layout.meshes[0])
     layer.selectable = False
     assert not layout.hit_test(Vec2(10, 10), 1.0, {"grid.node"})
     layer.selectable = True

@@ -18,6 +18,8 @@ class Layer:
     opacity: float = 1.0
     order: int = 0
     export_enabled: bool = True
+    # Which kind of object this layer is meant for.  Empty for user layers.
+    role: str = ""
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -38,4 +40,5 @@ class Layer:
             opacity=float(data.get("opacity", 1.0)),
             order=int(data.get("order", 0)),
             export_enabled=bool(data.get("export_enabled", True)),
+            role=str(data.get("role", "")),
         )

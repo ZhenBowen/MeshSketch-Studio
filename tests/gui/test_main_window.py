@@ -759,3 +759,89 @@ def test_deleting_the_shape_deletes_its_highlight_group(window) -> None:
 
     window._delete_refs([Ref.shape(shape.id)])
     assert not any(g.kind == "shape" for g in window.view.document.highlights)
+
+
+def test_new_layout_starts_with_the_six_default_layers(window) -> None:
+    from meshsketch_studio.core.document import Layout
+
+    layout = Layout()
+    names = [layer.name for layer in layout.layers]
+    assert names == ["平板 / 背景", "网格线", "网格节点", "组件", "永久高亮", "标注"]
+    assert [layer.role for layer in layout.layers] == [
+        "plate", "grid_line", "grid_node", "component", "highlight", "annotation",
+    ]
+
+
+def test_objects_land_on_their_role_layer(window) -> None:
+    from meshsketch_studio.core.entities import Shape
+
+    window._add_mesh(Mesh(nx=4, ny=3, dx=10.0, dy=10.0))
+    layout = window.view.document
+    mesh = layout.meshes[0]
+    assert layout.object_layer(mesh).role == "grid_line"
+
+    shape = Shape.from_world_rect(Vec2(0, 0), Vec2(20, 10), "rect")
+    window.view.begin_edit()
+    layout.add_shape(shape)
+    window.view.commit_edit("Add shape")
+    assert layout.object_layer(shape).role == "component"
+
+
+def test_layer_table_has_one_row_per_layer_with_four_switches(window) -> None:
+    table = window.layers_panel.table
+    assert table.columnCount() == 5
+    assert table.topLevelItemCount() == len(window.view.document.layers)
+    row = table.topLevelItem(0)
+    for column in (1, 2, 3, 4):
+        assert row.text(column) == ""
+        assert row.flags() & Qt.ItemFlag.ItemIsUserCheckable
+
+
+def test_layer_table_switch_edits_the_model(window) -> None:
+    table = window.layers_panel.table
+    row = table.topLevelItem(0)
+    layout = window.view.document
+    layer = layout.layer(row.data(0, Qt.ItemDataRole.UserRole))
+    assert layer is not None
+    before = layer.visible
+    row.setCheckState(1, Qt.CheckState.Unchecked if before else Qt.CheckState.Checked)
+    assert layer.visible is not before
+
+
+def test_layout_tabs_follow_the_project(window) -> None:
+    tabs = window._layout_tabs
+    assert tabs.count() == 1
+    window._new_layout()
+    assert tabs.count() == 2
+    assert window.view.document is window.project.layouts[-1]
+    tabs.setCurrentIndex(0)
+    assert window.view.document is window.project.layouts[0]
+
+
+def test_mesh_numbering_renders_without_crashing(window) -> None:
+    """Numbering used a device-less QFontMetricsF, which crashes headless."""
+    window._add_mesh(Mesh(nx=4, ny=3, dx=20.0, dy=20.0))
+    mesh = window.view.document.meshes[0]
+    mesh.style.show_node_numbers = True
+    mesh.style.show_cell_numbers = True
+    mesh.style.show_edge_numbers = True
+    window.view.viewport().update()
+    window.repaint()
+
+
+def test_text_annotation_renders_without_crashing(window) -> None:
+    from meshsketch_studio.core.document import Annotation
+
+    window.view.begin_edit()
+    window.view.document.add_annotation(Annotation(kind="text", text="hello"))
+    window.view.document.add_annotation(Annotation(kind="numbering", text="1"))
+    window.view.commit_edit("Add annotations")
+    window.view.viewport().update()
+    window.repaint()
+
+
+def test_scale_bar_and_legend_are_drawn(window) -> None:
+    window._add_mesh(Mesh(nx=4, ny=3, dx=20.0, dy=20.0))
+    window._new_highlight_group()
+    window.view.viewport().update()
+    window.repaint()          # would crash if the legend or scale bar were unsafe

@@ -358,7 +358,10 @@ class Layout:
         if not self.id:
             self.id = new_id("lyt_")
         if not self.layers:
-            self.layers = [Layer(name="Default", order=0)]
+            self.layers = [
+                Layer(name=name, order=order, role=role)
+                for order, (role, name) in enumerate(self.DEFAULT_LAYERS)
+            ]
         self._sort_layers()
 
     def _sort_layers(self) -> None:
@@ -366,10 +369,27 @@ class Layout:
         for index, layer in enumerate(self.layers):
             layer.order = index
 
+    # Bottom to top, as required by UI-07.
+    DEFAULT_LAYERS = (
+        ("plate", "平板 / 背景"),
+        ("grid_line", "网格线"),
+        ("grid_node", "网格节点"),
+        ("component", "组件"),
+        ("highlight", "永久高亮"),
+        ("annotation", "标注"),
+    )
+
     def default_layer(self) -> Layer:
         if not self.layers:
             self.layers = [Layer(name="Default")]
         return min(self.layers, key=lambda layer: layer.order)
+
+    def layer_for(self, role: str) -> Layer:
+        """The layer meant for *role*, falling back to the lowest layer."""
+        for layer in self.layers:
+            if layer.role == role:
+                return layer
+        return self.default_layer()
 
     def layer(self, layer_id: str) -> Layer | None:
         return next((ly for ly in self.layers if ly.id == layer_id), None)
@@ -404,19 +424,19 @@ class Layout:
 
     # -- objects ------------------------------------------------------
     def add_mesh(self, mesh: Mesh) -> Mesh:
-        mesh.layer_id = mesh.layer_id or self.default_layer().id
+        mesh.layer_id = mesh.layer_id or self.layer_for("grid_line").id
         mesh.name = unique_name(mesh.name, self.all_names())
         self.meshes.append(mesh)
         return mesh
 
     def add_shape(self, shape: Shape) -> Shape:
-        shape.layer_id = shape.layer_id or self.default_layer().id
+        shape.layer_id = shape.layer_id or self.layer_for("component").id
         shape.name = unique_name(shape.name, self.all_names())
         self.shapes.append(shape)
         return shape
 
     def add_annotation(self, annotation: Annotation) -> Annotation:
-        annotation.layer_id = annotation.layer_id or self.default_layer().id
+        annotation.layer_id = annotation.layer_id or self.layer_for("annotation").id
         self.annotations.append(annotation)
         return annotation
 
@@ -1063,7 +1083,10 @@ class Layout:
         layout.groups = [Group.from_dict(item) for item in data.get("groups", [])]
         layout.camera = Camera.from_dict(data.get("camera"))
         if not layout.layers:
-            layout.layers = [Layer(name="Default", order=0)]
+            layout.layers = [
+                Layer(name=name, order=order, role=role)
+                for order, (role, name) in enumerate(Layout.DEFAULT_LAYERS)
+            ]
         layout._sort_layers()
         default_layer_id = layout.default_layer().id
         for obj in [*layout.meshes, *layout.shapes, *layout.annotations]:
