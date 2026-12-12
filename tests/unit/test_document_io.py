@@ -198,3 +198,21 @@ def test_migration_keeps_original_file_as_backup(tmp_path, monkeypatch) -> None:
     backup = tmp_path / "legacy.msketch.schema1.bak"
     assert backup.exists()
     assert json.loads(backup.read_text(encoding="utf-8"))["schema_version"] == 1
+
+
+def test_shape_stroke_opacity_roundtrips_and_defaults_for_old_files() -> None:
+    """The border-opacity field is new; older files must still load."""
+    from meshsketch_studio.core.entities import Shape
+    from meshsketch_studio.core.style import ShapeStyle
+
+    style = ShapeStyle(stroke_opacity=0.25)
+    restored = ShapeStyle.from_dict(style.to_dict())
+    assert restored.stroke_opacity == 0.25
+
+    legacy = ShapeStyle.from_dict({"stroke_color": "#112233"})
+    assert legacy.stroke_opacity == 1.0
+
+    shape = Shape.from_world_rect(Vec2(0, 0), Vec2(10, 10), "rect")
+    shape.style.stroke_opacity = 0.4
+    again = Shape.from_dict(shape.to_dict())
+    assert again.style.stroke_opacity == 0.4

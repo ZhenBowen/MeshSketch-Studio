@@ -413,7 +413,7 @@ class DocumentRenderer:
             color = qcolor(style.fill_color, style.fill_opacity)
             painter.setBrush(QBrush(color))
         if style.stroke_enabled:
-            pen = QPen(qcolor(style.stroke_color))
+            pen = QPen(qcolor(style.stroke_color, style.stroke_opacity))
             pen.setWidthF(max(style.stroke_width, 0.7 / scale))
             pen.setStyle(DASH_PATTERNS.get(style.line_style, Qt.PenStyle.SolidLine))
             pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
@@ -422,7 +422,7 @@ class DocumentRenderer:
             painter.setPen(Qt.PenStyle.NoPen)
         painter.drawPath(path)
         if shape.type == ShapeType.POINT.value:
-            painter.setBrush(qcolor(style.stroke_color))
+            painter.setBrush(qcolor(style.stroke_color, style.stroke_opacity))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawEllipse(QPointF(0, 0), max(0.8, 2.0 / scale), max(0.8, 2.0 / scale))
         elif shape.type == ShapeType.ARC.value:
@@ -845,40 +845,3 @@ class DocumentRenderer:
         if include_highlights:
             self._draw_highlights(painter, world_rect)
         self._draw_annotations(painter, world_rect, include_highlights, skip_magnifiers=True)
-
-    # ------------------------------------------------------------------
-    # Canvas background
-    # ------------------------------------------------------------------
-    def draw_grid(self, painter: QPainter, world_rect: QRectF, scale: float, color: str, base_step: float, axes: bool = True) -> None:
-        if base_step <= 0:
-            return
-        step = base_step
-        while step * scale < 12:
-            step *= 5 if abs(math.log10(step / base_step) % 1 - 0.3) > 0.1 else 2
-            if step > 1e7:
-                return
-        while step * scale > 120:
-            step /= 2
-        x0 = math.floor(world_rect.left() / step) * step
-        y0 = math.floor(world_rect.top() / step) * step
-        painter.save()
-        pen = QPen(qcolor(color, 0.55))
-        pen.setWidthF(0)
-        painter.setPen(pen)
-        x = x0
-        while x <= world_rect.right():
-            painter.drawLine(QPointF(x, world_rect.top()), QPointF(x, world_rect.bottom()))
-            x += step
-        y = y0
-        while y <= world_rect.bottom():
-            painter.drawLine(QPointF(world_rect.left(), y), QPointF(world_rect.right(), y))
-            y += step
-        if axes:
-            axis_pen = QPen(qcolor("#94A3B8", 0.9))
-            axis_pen.setWidthF(0)
-            painter.setPen(axis_pen)
-            if world_rect.left() <= 0 <= world_rect.right():
-                painter.drawLine(QPointF(0, world_rect.top()), QPointF(0, world_rect.bottom()))
-            if world_rect.top() <= 0 <= world_rect.bottom():
-                painter.drawLine(QPointF(world_rect.left(), 0), QPointF(world_rect.right(), 0))
-        painter.restore()

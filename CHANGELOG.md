@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+### Batch 1 — finite grid, node-driven mesh, complete style controls
+
+- The canvas no longer paints an infinite background reference grid. The only
+  grid on the canvas is the mesh object the user created, sized exactly
+  nx × ny. `DocumentRenderer.draw_grid()` and the `canvas.show_grid` /
+  `canvas.show_axes` / `canvas.grid_color` / `canvas.grid_step` settings were
+  removed with it.
+- "建网格" now creates a mesh node directly with the default counts instead of
+  opening a dialog; the properties panel edits it live. The fixed-plate
+  strategy is still reachable from the mesh node ("按总尺寸重新生成…").
+- The properties panel is rebuilt with collapsible sections and exposes every
+  style field the model already had but the UI never surfaced: grid line
+  style/opacity, outline, fill toggle, node colour/size/shape, edge numbers,
+  number start and font size, and for shapes the border toggle/style and the
+  fill toggle/colour/opacity.
+- `ShapeStyle` gained `stroke_opacity`; files written before it existed load
+  with the default.
+- Selecting a grid node, edge or cell now shows its index, coordinates and
+  length/area instead of a placeholder label.
+- Shapes expose a reference-point selector that keeps the shape in place.
+
+### Tests
+
+- 141 passing (was 136).
+
 ### Fixed (batch 4 — export)
 
 - **EXP-01**: CSV was a single file with no `mesh_id`, no unit column and,

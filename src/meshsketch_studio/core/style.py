@@ -41,6 +41,7 @@ class ShapeStyle:
     stroke_enabled: bool = True
     stroke_color: str = "#1F3864"
     stroke_width: float = 0.35
+    stroke_opacity: float = 1.0
     line_style: str = "solid"
     marker_start: str = "none"
     marker_mid: str = "none"
@@ -57,6 +58,8 @@ class ShapeStyle:
         style.stroke_color = normalize_color(style.stroke_color, "#1F3864")
         style.fill_opacity = min(1.0, max(0.0, float(style.fill_opacity)))
         style.stroke_width = max(0.0, float(style.stroke_width))
+        # Files written before stroke_opacity existed simply get the default.
+        style.stroke_opacity = min(1.0, max(0.0, float(style.stroke_opacity)))
         if style.line_style not in LINE_STYLES:
             style.line_style = "solid"
         return style

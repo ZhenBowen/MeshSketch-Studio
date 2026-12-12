@@ -60,9 +60,6 @@ _FIELD_ATTRS = {
     "precision": "precision",
     "confirm_delete": "confirm_delete",
     "restore_workspace": "restore_workspace",
-    "grid_step": "grid_step",
-    "show_grid": "show_grid",
-    "show_axes": "show_axes",
     "antialias": "antialias",
     "rubber_band": "rubber_band",
     "mesh_mode": "mesh_mode",
@@ -325,12 +322,6 @@ class SettingsDialog(QDialog):
 
         # 3. Canvas
         page, form = self._page()
-        self.grid_step = self._dspin(page, 0.1, 1000.0, 2, current.get("grid_step", 10.0))
-        form.addRow(tr("settings.grid_step"), self.grid_step)
-        self.show_grid = self._check(page, current.get("show_grid", True))
-        form.addRow(tr("settings.show_grid"), self.show_grid)
-        self.show_axes = self._check(page, current.get("show_axes", True))
-        form.addRow(tr("settings.show_axes"), self.show_axes)
         self.antialias = self._check(page, current.get("antialias", True))
         form.addRow(tr("settings.antialias"), self.antialias)
         self.rubber_band = self._check(page, current.get("rubber_band", True))
@@ -494,9 +485,6 @@ class SettingsDialog(QDialog):
             "precision": self.precision.value(),
             "confirm_delete": self.confirm_delete.isChecked(),
             "restore_workspace": self.restore_workspace.isChecked(),
-            "grid_step": self.grid_step.value(),
-            "show_grid": self.show_grid.isChecked(),
-            "show_axes": self.show_axes.isChecked(),
             "antialias": self.antialias.isChecked(),
             "rubber_band": self.rubber_band.isChecked(),
             "mesh_mode": self.mesh_mode.currentData(),

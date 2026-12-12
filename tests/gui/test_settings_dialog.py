@@ -31,8 +31,11 @@ def test_settings_dialog_has_fourteen_searchable_categories(qtbot) -> None:
 def test_settings_dialog_values_roundtrip(tmp_path) -> None:
     dialog = SettingsDialog(Translator("zh"), {})
     values = dialog.values()
-    for key in ("language", "font", "grid_step", "mesh_nx", "snap_enabled", "dpi"):
+    for key in ("language", "font", "mesh_nx", "snap_enabled", "dpi"):
         assert key in values
+    # The infinite background grid is gone, so its settings must not linger.
+    for key in ("grid_step", "show_grid", "show_axes"):
+        assert key not in values
     assert set(CATEGORY_KEYS) == {
         "general",
         "appearance",

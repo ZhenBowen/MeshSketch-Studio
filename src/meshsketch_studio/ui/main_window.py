@@ -49,7 +49,7 @@ from .dialogs.array_dialog import ArrayDialog
 from .dialogs.command_palette import CommandPalette
 from .dialogs.export_dialog import ExportDialog
 from .dialogs.help_dialogs import ExampleLibraryDialog, QuickStartDialog
-from .dialogs.mesh_dialog import MeshDialog
+
 from .dialogs.settings_dialog import SettingsDialog
 from .panels.layers_panel import LayersPanel
 from .panels.project_panel import ProjectPanel
@@ -160,10 +160,7 @@ class MainWindow(QMainWindow):
         s = self.settings
         return {
             "background": str(s.get("canvas.background", "#F5F7FA")),
-            "grid_color": str(s.get("canvas.grid_color", "#D8DEE8")),
-            "axes_color": str(s.get("canvas.axes_color", "#A7B0BF")),
-            "show_grid": bool(s.get("canvas.show_grid", True)),
-            "grid_spacing_mm": float(s.get("canvas.grid_spacing_mm", 10.0)),
+            "grid_spacing_mm": float(s.get("snap.grid_step", 10.0)),
             "selection_color": str(s.get("canvas.selection_color", "#2F80ED")),
             "hover_color": str(s.get("canvas.hover_color", "#F2994A")),
             "snap_enabled": bool(s.get("snap.enabled", True)),
@@ -184,8 +181,7 @@ class MainWindow(QMainWindow):
     def _save_canvas_settings(self) -> None:
         s = self.settings
         view = self.view
-        s.set("canvas.show_grid", bool(view.settings.get("show_grid", True)))
-        s.set("canvas.grid_spacing_mm", float(view.settings.get("grid_spacing_mm", 10.0)))
+        s.set("snap.grid_step", float(view.settings.get("grid_spacing_mm", 10.0)))
         s.set("snap.enabled", bool(view.settings.get("snap_enabled", True)))
         s.set("snap.threshold_px", float(view.settings.get("snap_threshold_px", 8.0)))
         s.set("snap.angle_deg", float(view.settings.get("snap_angle_deg", 15.0)))
@@ -591,9 +587,6 @@ class MainWindow(QMainWindow):
             "precision": int(s.get("general.precision", 3)),
             "confirm_delete": bool(s.get("general.confirm_delete", True)),
             "restore_workspace": bool(s.get("general.restore_workspace", True)),
-            "grid_step": float(s.get("canvas.grid_step", 10.0)),
-            "show_grid": bool(s.get("canvas.show_grid", True)),
-            "show_axes": bool(s.get("canvas.show_axes", True)),
             "antialias": bool(s.get("canvas.antialias", True)),
             "rubber_band": bool(s.get("canvas.rubber_band", True)),
             "mesh_mode": s.get("mesh.default_mode", "square"),
@@ -643,9 +636,6 @@ class MainWindow(QMainWindow):
             "general.precision": "precision",
             "general.confirm_delete": "confirm_delete",
             "general.restore_workspace": "restore_workspace",
-            "canvas.grid_step": "grid_step",
-            "canvas.show_grid": "show_grid",
-            "canvas.show_axes": "show_axes",
             "canvas.antialias": "antialias",
             "canvas.rubber_band": "rubber_band",
             "mesh.default_mode": "mesh_mode",
@@ -683,8 +673,6 @@ class MainWindow(QMainWindow):
         self.translator.set_language(language)
         apply_theme(QApplication.instance(), values["font"], values["font_size"])
         self.view.settings.update({
-            "show_grid": values["show_grid"],
-            "show_axes": values["show_axes"],
             "grid_spacing_mm": values["grid_step"],
             "snap_enabled": values["snap_enabled"],
             "snap_threshold_px": values["snap_threshold"],
@@ -1210,17 +1198,16 @@ class MainWindow(QMainWindow):
     # creation
     # ------------------------------------------------------------------
     def _new_mesh(self) -> None:
+        """Create a mesh node with default counts; the panel edits it live."""
         if self.view.document is None:
             return
-        defaults = {
-            "nx": int(self.settings.get("mesh.default_nx", 20)),
-            "ny": int(self.settings.get("mesh.default_ny", 15)),
-            "cell": float(self.settings.get("mesh.default_cell_mm", 20.0)),
-        }
-        dialog = MeshDialog(self.tr, defaults, self)
-        if dialog.exec() != MeshDialog.DialogCode.Accepted:
-            return
-        self._add_mesh(dialog.create_mesh(self.view.document.default_layer().id))
+        mesh = Mesh(
+            nx=int(self.settings.get("mesh.default_nx", 20)),
+            ny=int(self.settings.get("mesh.default_ny", 15)),
+            dx=float(self.settings.get("mesh.default_dx", 20.0)),
+            mode=str(self.settings.get("mesh.default_mode", "square")),
+        )
+        self._add_mesh(mesh)
 
     def _add_mesh(self, mesh: Mesh | None = None) -> None:
         if mesh is None or self.view.document is None:
@@ -1228,8 +1215,6 @@ class MainWindow(QMainWindow):
         layout = self.view.document
         mesh.name = layout.unique_name(mesh.name)
         mesh.layer_id = layout.default_layer().id
-        center = self.view.mapToScene(self.view.viewport().rect().center())
-        mesh.set_origin(Vec2(center.x(), center.y()))
         self.view.begin_edit()
         layout.add_mesh(mesh)
         self.view.commit_edit("Add mesh")

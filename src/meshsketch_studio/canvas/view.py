@@ -533,27 +533,12 @@ class CanvasView(QGraphicsView):
         super().keyPressEvent(event)
 
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:  # noqa: N802
+        """Paint a flat canvas background.
+
+        There is deliberately no infinite reference grid: the only grid on the
+        canvas is the mesh object the user created, sized exactly nx × ny.
+        """
         painter.fillRect(rect, QColor(self.theme.get("background", "#F5F7FA")))
-        if not self.settings.get("show_grid", True):
-            return
-        grid_spacing = float(self.settings.get("grid_spacing_mm", 5.0))
-        color = self.theme.get("grid", "#D8DEE8")
-        axes = self.theme.get("axes", "#A7B0BF")
-        # Adaptive multiple of the base spacing so the grid stays readable.
-        step = grid_spacing
-        scale = self.pixels_per_mm
-        while step * scale < 14:
-            step *= 2 if abs(step / max(grid_spacing, 1e-9) - 2) < 1e-6 else 5
-            if step > 1e8:
-                break
-        self.renderer.draw_grid(painter, rect, scale, color, step, axes=False)
-        axis_pen = QPen(QColor(axes))
-        axis_pen.setWidthF(0)
-        painter.setPen(axis_pen)
-        if rect.left() <= 0 <= rect.right():
-            painter.drawLine(QPointF(0, rect.top()), QPointF(0, rect.bottom()))
-        if rect.top() <= 0 <= rect.bottom():
-            painter.drawLine(QPointF(rect.left(), 0), QPointF(rect.right(), 0))
 
     def drawForeground(self, painter: QPainter, rect: QRectF) -> None:  # noqa: N802
         if self._snap_guides:

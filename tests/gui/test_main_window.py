@@ -504,3 +504,66 @@ def test_recent_projects_menu_is_wired(window) -> None:
     window._rebuild_recent_menu()
     actions = window._recent_menu.actions()
     assert actions, "the recent-projects menu should never be empty"
+
+
+def _panel_widgets(window, kind):
+    """Every widget of a given Qt class inside the properties panel."""
+    from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QPushButton
+
+    cls = {"combo": QComboBox, "spin": QDoubleSpinBox, "button": QPushButton}[kind]
+    return window.properties_panel.scroll.widget().findChildren(cls)
+
+
+def test_mesh_panel_exposes_line_style_controls(window) -> None:
+    window._add_mesh(Mesh(nx=4, ny=3, dx=10.0, dy=10.0))
+    mesh = window.view.document.meshes[0]
+    assert window.view.selection  # the whole mesh is selected
+
+    combos = _panel_widgets(window, "combo")
+    datas = {c.currentData() for c in combos}
+    assert "solid" in datas          # line style combo is present
+    assert "square" in datas         # node shape combo is present
+    assert "circle" in datas
+
+    line_combo = next(c for c in combos if c.currentData() == mesh.style.line_style)
+    line_combo.setCurrentIndex(line_combo.findData("dash"))
+    assert mesh.style.line_style == "dash"
+
+
+def test_mesh_panel_exposes_line_opacity(window) -> None:
+    window._add_mesh(Mesh(nx=4, ny=3, dx=10.0, dy=10.0))
+    mesh = window.view.document.meshes[0]
+    spins = _panel_widgets(window, "spin")
+    values = {round(s.value(), 3) for s in spins}
+    assert round(mesh.style.line_opacity, 3) in values
+
+
+def test_shape_panel_exposes_stroke_opacity_and_anchor(window) -> None:
+    from meshsketch_studio.core.entities import Shape
+
+    shape = Shape.from_world_rect(Vec2(0, 0), Vec2(100, 60), "rect")
+    window.view.begin_edit()
+    window.view.document.add_shape(shape)
+    window.view.commit_edit("Add")
+    window.view.set_selection({Ref.shape(shape.id)})
+
+    combos = _panel_widgets(window, "combo")
+    anchor_combo = next(c for c in combos if c.findData("bottom_left") >= 0)
+    before = shape.bounding_box()
+    anchor_combo.setCurrentIndex(anchor_combo.findData("bottom_left"))
+    assert shape.anchor == "bottom_left"
+    # Changing the reference point must not move the shape.
+    assert shape.bounding_box() == pytest.approx(before, abs=1e-6)
+
+    assert shape.style.stroke_opacity == 1.0
+
+
+def test_selecting_a_cell_shows_element_information(window) -> None:
+    window._add_mesh(Mesh(nx=4, ny=3, dx=10.0, dy=10.0))
+    mesh = window.view.document.meshes[0]
+    window.view.set_selection({Ref.cell(mesh.id, 1, 1)})
+    window._refresh_all()
+    text = window.properties_panel.scroll.widget().findChildren(type(window.coords_label))
+    joined = " ".join(label.text() for label in text)
+    assert "(1, 1)" in joined
+    assert "100.000" in joined   # area = 10 x 10 mm
