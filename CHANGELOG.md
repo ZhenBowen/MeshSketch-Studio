@@ -24,6 +24,9 @@
   nothing; it used to claim the object was "already at the front".
 - The status-bar zoom buttons showed no sign: the theme's side padding left no
   room inside a 26 px button.
+- Disabled inputs looked exactly like enabled ones (the export dialog's JPEG
+  quality, background colour and custom extent with a raster format, or the
+  custom extent with "whole drawing"). They are dimmed now.
 
 ### Tests
 

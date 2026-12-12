@@ -50,6 +50,10 @@ QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {
     min-height: 20px;
 }
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus { border: 1px solid #2F80ED; }
+QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {
+    background: #F2F5F9; color: #9AA5B1; border-color: #E5EAF1;
+}
+QCheckBox:disabled, QRadioButton:disabled, QLabel:disabled { color: #9AA5B1; }
 QPushButton {
     background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 4px; padding: 5px 12px;
 }
