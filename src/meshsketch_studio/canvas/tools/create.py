@@ -28,20 +28,11 @@ class CreateShapeTool(CanvasTool):
         self._started = False
 
     def status_text(self) -> str:
-        labels = {
-            "rect": "Rectangle: drag to draw",
-            "square": "Square: drag to draw",
-            "circle": "Circle: drag from center",
-            "ellipse": "Ellipse: drag from center",
-            "line": "Line: drag to draw",
-            "arrow": "Arrow: drag to draw",
-            "polyline": "Polyline: click points, double click or Enter to finish",
-            "polygon": "Polygon: click points, double click or Enter to close",
-            "triangle": "Triangle: click three points",
-            "arc": "Arc: click center, start point and end point",
-            "point": "Point: click to place",
-        }
-        return self.view.tr(labels.get(self.shape_type, "Draw"))
+        known = ("rect", "square", "circle", "ellipse", "line", "arrow", "polyline",
+                 "polygon", "triangle", "arc", "point")
+        if self.shape_type in known:
+            return self.view.tr(f"status.tool.create.{self.shape_type}")
+        return self.view.tr("status.tool.create")
 
     # -- helpers ------------------------------------------------------
     def _snapped(self, point: Vec2, event: QMouseEvent) -> Vec2:
@@ -158,7 +149,7 @@ class CreateShapeTool(CanvasTool):
         self._current = None
         self.view.set_preview(None)
         self.view.commit_edit("Create " + self.shape_type)
-        self.view.statusMessage.emit(self.view.tr("Shape created"))
+        self.view.statusMessage.emit(self.view.tr("status.shape_created"))
         self.view.tools.set_tool("select")
 
     def _finish_path(self, close: bool) -> None:

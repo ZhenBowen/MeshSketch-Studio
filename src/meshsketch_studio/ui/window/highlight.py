@@ -13,6 +13,7 @@ FILTER_SUBTYPES: dict[str, tuple[str, ...]] = {
 from ...core.document import HighlightGroup
 from ...core.document import Ref
 from ...core.document import SelectionSet
+from ...services.naming import display_name
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QColorDialog
 from PySide6.QtWidgets import QInputDialog
@@ -211,13 +212,14 @@ class HighlightMixin:
         if layout and layout.highlights:
             menu.addSeparator()
             for group in layout.highlights:
-                label = f"{group.name} ({len(group.refs)})"
+                shown = display_name(self.tr, group.name)
+                label = f"{shown} ({len(group.refs)})"
                 if not group.visible:
                     label = f"○ {label}"
                 entry = menu.addAction(label)
                 entry.triggered.connect(
                     lambda _c=False, g=group: self._highlight_group_visibility(g))
-                remove = menu.addAction(f"  {self.tr('action.highlight_delete')}: {group.name}")
+                remove = menu.addAction(f"  {self.tr('action.highlight_delete')}: {shown}")
                 remove.triggered.connect(
                     lambda _c=False, g=group: self._delete_highlight_group(g))
     def _highlight_group_visibility(self, group: HighlightGroup) -> None:
@@ -257,13 +259,15 @@ class HighlightMixin:
         if layout is None:
             return
         manual = [g for g in layout.highlights if g.kind != "shape"]
-        name = layout.unique_name(f"{self.tr('panel.highlight_group')} {len(manual) + 1}")
+        # Stored language-neutral; the tree and panels show it in the
+        # current language (services.naming.display_name).
+        name = layout.unique_name(f"Highlight {len(manual) + 1}")
         group = HighlightGroup(name=name, kind="shape" if shape_id else "manual",
                                shape_id=shape_id)
         if shape_id:
             shape = layout.shape(shape_id)
             if shape is not None:
-                group.name = layout.unique_name(f"{self.tr('panel.highlight_group')}：{shape.name}")
+                group.name = layout.unique_name(f"Highlight - {shape.name}")
                 group.color = shape.style.stroke_color
         self.view.begin_edit()
         layout.highlights.append(group)

@@ -526,6 +526,7 @@ def test_flow_l_tree_keeps_its_open_nodes(window) -> None:
 # ---------------------------------------------------------------------------
 def test_flow_l_objects_hang_under_their_category(window) -> None:
     from meshsketch_studio.core.document import Annotation, SelectionSet
+    from meshsketch_studio.services.naming import display_name
     from meshsketch_studio.ui.panels.project_panel import ROLE_ID
 
     window._new_mesh()
@@ -551,24 +552,26 @@ def test_flow_l_objects_hang_under_their_category(window) -> None:
     def labels(item) -> list[str]:
         return [item.child(i).text(0) for i in range(item.childCount())]
 
+    # the tree shows default names in the current language (Chinese here)
+    shown = lambda name: display_name(window.tr, name)  # noqa: E731
     # the mesh is a child of 网格, not a sibling of it
-    assert labels(category("meshes")) == [mesh.name]
-    assert labels(category("components")) == [shape.name]
-    assert labels(category("highlights")) == [g.name for g in layout.highlights
+    assert labels(category("meshes")) == [shown(mesh.name)] == ["网格"]
+    assert labels(category("components")) == [shown(shape.name)]
+    assert labels(category("highlights")) == [shown(g.name) for g in layout.highlights
                                               if g.kind != "shape"]
     assert labels(category("selection_sets")) == ["set"]
     assert labels(category("annotations")) == ["注"]
     # the shape-owned group hangs under its shape
     owned = next(g for g in layout.highlights if g.kind == "shape")
-    assert labels(category("components").child(0)) == [owned.name]
+    assert labels(category("components").child(0)) == [shown(owned.name)]
     # and the indentation really is one level deeper than the category
     assert tree.visualItemRect(category("meshes").child(0)).left()         - tree.visualItemRect(category("meshes")).left() == tree.indentation()
 
     # the same after a rebuild (the old items are gone, so ask the tree again)
     window._refresh_all()
     root = tree.topLevelItem(0)
-    assert labels(category("meshes")) == [mesh.name]
-    assert labels(category("components")) == [shape.name]
+    assert labels(category("meshes")) == [shown(mesh.name)]
+    assert labels(category("components")) == [shown(shape.name)]
 
 
 # ---------------------------------------------------------------------------
@@ -1022,3 +1025,68 @@ def test_flow_t_one_frame_and_one_rotate_button_for_several_shapes(window) -> No
            Qt.MouseButton.NoButton)
     assert first.rotation == pytest.approx(90.0, abs=5.0)
     assert second.rotation == pytest.approx(90.0, abs=5.0)
+
+
+# ---------------------------------------------------------------------------
+# Flow U: default names and interface text follow the language
+# ---------------------------------------------------------------------------
+def test_flow_u_default_names_follow_the_language(window) -> None:
+    from meshsketch_studio.ui.panels.project_panel import ROLE_ID
+
+    window._new_mesh()
+    # a circle, as if created from the tree's context menu
+    window._on_category_action("new_shape", "circle")
+    _mouse(window, QEvent.Type.MouseButtonPress, Vec2(200, 150), Qt.MouseButton.LeftButton)
+    _mouse(window, QEvent.Type.MouseMove, Vec2(240, 150), Qt.MouseButton.LeftButton)
+    _mouse(window, QEvent.Type.MouseButtonRelease, Vec2(240, 150), Qt.MouseButton.NoButton)
+    layout = window.view.document
+    circle = layout.shapes[0]
+    # what is stored is language-neutral
+    assert circle.name == "Circle"
+    assert layout.meshes[0].name == "Mesh"
+    assert layout.name == "Layout 1"
+
+    tree = window.project_panel.tree
+
+    def labels() -> tuple[str, str, str]:
+        root = tree.topLevelItem(0)
+
+        def category(key: str):
+            return next(root.child(i) for i in range(root.childCount())
+                        if str(root.child(i).data(0, ROLE_ID)) == key)
+
+        return (root.text(0), category("meshes").child(0).text(0),
+                category("components").child(0).text(0))
+
+    # 1. Chinese
+    assert labels() == ("布局 1", "网格", "圆")
+    assert "未命名" in window.windowTitle()
+    assert "个网格" in window.objects_label.text()
+    window.view.tools.set_tool("rect")
+    assert window.view.tools.active_tool.status_text() == "矩形：拖动绘制"
+    window.view.tools.set_tool("select")
+
+    # 2. English: the same objects, the same file
+    window.translator.set_language("en")
+    window.retranslate()
+    assert labels() == ("Layout 1", "Mesh", "Circle")
+    assert "Untitled" in window.windowTitle()
+    assert "meshes" in window.objects_label.text()
+    window.view.tools.set_tool("rect")
+    assert window.view.tools.active_tool.status_text() == "Rectangle: drag to draw"
+    window.view.tools.set_tool("select")
+    assert circle.name == "Circle", "switching the language must not rewrite the file"
+
+    # 3. back to Chinese
+    window.translator.set_language("zh")
+    window.retranslate()
+    assert labels() == ("布局 1", "网格", "圆")
+
+    # 4. a name the user typed is never translated
+    window.view.begin_edit()
+    circle.name = "Circle of life"
+    window.view.commit_edit("Rename")
+    assert labels()[2] == "Circle of life"
+    window.translator.set_language("en")
+    window.retranslate()
+    assert labels()[2] == "Circle of life"

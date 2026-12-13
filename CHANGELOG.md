@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Fixes from the 2026-12-14 review (language)
+
+- **Default names are shown in the current language.** A new circle was called
+  `Circle`, a mesh `Mesh` and a layout `Layout 1` whatever the language. The
+  project file still stores a language-neutral default; the tree, the
+  properties panel, the layer table and the window title now show 圆 / 网格 /
+  布局 1 in Chinese and Circle / Mesh / Layout 1 in English, and switching the
+  language switches them. A name the user typed is never touched, and names
+  already stored in Chinese (高亮组 1, 平板 / 背景) are shown in English when
+  the language is English (`services/naming.py`).
+- **Interface text that had no translation**: the drawing tools' status hints,
+  "Shape created", the shortcuts list, the About text, the status bar's object
+  counts, the command palette, the mesh dialog's "Strategy", the navigator
+  tooltip, annotation kinds in the tree and the properties panel, and the undo
+  label that flashes in the status bar (Move → 移动, Mesh style → 网格样式).
+
+### Tests
+
+- 225 passing (was 218): name localisation in both languages, undo labels,
+  every key present in both tables, and a flow that switches the language and
+  checks the tree, the title, the status bar and the tool hints.
+
 ### Fixes from the 2026-12-14 review (selection and rotation)
 
 - **A selected shape is no longer tinted.** Selecting used to paint a

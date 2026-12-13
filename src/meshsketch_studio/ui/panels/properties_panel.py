@@ -35,6 +35,7 @@ from ...core.document import Annotation, Layout, Ref
 from ...core.entities import Shape
 from ...core.mathutil import Vec2
 from ...core.mesh import Mesh
+from ...services.naming import display_name
 from ..widgets import MathDoubleSpinBox
 
 LINE_STYLES = ("solid", "dash", "dot", "dashdot")
@@ -117,14 +118,15 @@ class PropertiesPanel(QDockWidget):
                                layout: Layout, group) -> None:
         from ...core.highlight import describe, sorted_refs
 
-        self._header(parent, outer, f"{self.tr('panel.highlight_group')} · {group.name}")
-        hint = QLabel(self.tr("status.highlight_mode", name=group.name), parent)
+        shown = display_name(self.tr, group.name)
+        self._header(parent, outer, f"{self.tr('panel.highlight_group')} · {shown}")
+        hint = QLabel(self.tr("status.highlight_mode", name=shown), parent)
         hint.setWordWrap(True)
         hint.setProperty("hint", True)
         outer.addWidget(hint)
 
         settings = self._section(parent, outer, self.tr("property.section.geometry"))
-        self._text_row(settings, self.tr("property.highlight_name"), group.name,
+        self._text_row(settings, self.tr("property.highlight_name"), shown,
                        lambda text: self._apply("Rename highlight group",
                                                 lambda: setattr(group, "name", text or group.name)))
         self._colour_row(settings, self.tr("property.highlight_colour"),
@@ -367,10 +369,10 @@ class PropertiesPanel(QDockWidget):
     # mesh
     # ------------------------------------------------------------------
     def _build_mesh(self, parent: QWidget, outer: QVBoxLayout, mesh: Mesh) -> None:
-        self._header(parent, outer, f"{self.tr('panel.mesh')} · {mesh.name}")
+        self._header(parent, outer, f"{self.tr('panel.mesh')} · {display_name(self.tr, mesh.name)}")
 
         geometry = self._section(parent, outer, self.tr("property.section.geometry"))
-        self._text_row(geometry, self.tr("property.name"), mesh.name,
+        self._text_row(geometry, self.tr("property.name"), display_name(self.tr, mesh.name),
                        lambda text: self._apply("Rename", lambda: setattr(mesh, "name", text or mesh.name)))
         self._int_row(geometry, self.tr("property.nx"), mesh.nx, 1, 1000,
                       lambda v: self._regenerate(mesh, v, mesh.ny))
@@ -488,7 +490,7 @@ class PropertiesPanel(QDockWidget):
     def _build_mesh_element(self, parent: QWidget, outer: QVBoxLayout,
                             mesh: Mesh, ref: Ref) -> None:
         """Read-only description of one node / edge / cell."""
-        self._header(parent, outer, self.tr("panel.element"), mesh.name)
+        self._header(parent, outer, self.tr("panel.element"), display_name(self.tr, mesh.name))
         form = self._section(parent, outer, self.tr("property.section.element"))
         if ref.kind == "node":
             point = mesh.node_world(ref.i, ref.j)
@@ -516,7 +518,7 @@ class PropertiesPanel(QDockWidget):
         self._header(parent, outer, f"{self.tr('panel.shape')} · {self.tr(f'shape.{shape.type}')}")
 
         geometry = self._section(parent, outer, self.tr("property.section.geometry"))
-        self._text_row(geometry, self.tr("property.name"), shape.name,
+        self._text_row(geometry, self.tr("property.name"), display_name(self.tr, shape.name),
                        lambda text: self._apply("Rename", lambda: setattr(shape, "name", text or shape.name)))
         live: dict[str, QDoubleSpinBox] = {}
         live["x"] = self._number_row(
@@ -588,7 +590,8 @@ class PropertiesPanel(QDockWidget):
     def _build_annotation(self, parent: QWidget, outer: QVBoxLayout,
                           annotation: Annotation) -> None:
         layout = self._layout
-        self._header(parent, outer, f"{self.tr('panel.annotation')} · {annotation.kind}")
+        self._header(parent, outer,
+                     f"{self.tr('panel.annotation')} · {self.tr(f'annotation.kind.{annotation.kind}')}")
         form = self._section(parent, outer, self.tr("property.section.geometry"))
         self._text_row(form, self.tr("property.text"), annotation.text,
                        lambda text: self._apply("Text", lambda: setattr(annotation, "text", text)))

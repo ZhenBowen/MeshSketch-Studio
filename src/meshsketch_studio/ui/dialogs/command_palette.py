@@ -24,9 +24,11 @@ class CommandPalette(QDialog):
         actions: list[QAction],
         parent=None,
         favorites: list[str] | None = None,
+        tr=None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Command palette")
+        self.tr = tr or (lambda text, **kwargs: text)
+        self.setWindowTitle(self.tr("palette.title"))
         self.setModal(True)
         self.resize(500, 380)
         self._favorites = {key for key in (favorites or []) if key}
@@ -36,19 +38,19 @@ class CommandPalette(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
         self.search = QLineEdit(self)
-        self.search.setPlaceholderText("Type a command…")
+        self.search.setPlaceholderText(self.tr("palette.placeholder"))
         layout.addWidget(self.search)
 
         row = QHBoxLayout()
         self.list = QListWidget(self)
         row.addWidget(self.list, 1)
         self.favorite_button = QPushButton("★", self)
-        self.favorite_button.setToolTip("Favourite / unfavourite selected command")
+        self.favorite_button.setToolTip(self.tr("palette.favourite_tip"))
         self.favorite_button.clicked.connect(self._toggle_favorite)
         row.addWidget(self.favorite_button, 0, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(row, 1)
 
-        self.hint = QLabel("Enter runs · ★ marks favourites", self)
+        self.hint = QLabel(self.tr("palette.hint"), self)
         self.hint.setProperty("hint", True)
         layout.addWidget(self.hint)
 

@@ -13,12 +13,13 @@ from ...core.document import Layout
 class NavigatorWidget(QWidget):
     """Miniature of the drawing with a draggable viewport indicator."""
 
-    def __init__(self, view, parent=None) -> None:
+    def __init__(self, view, parent=None, tr=None) -> None:
         super().__init__(parent)
         self.view = view
+        self.tr = tr or (lambda text, **kwargs: text)
         self.setObjectName("NavigatorWidget")
         self.setMinimumSize(QSize(180, 120))
-        self.setToolTip("Navigator")
+        self.setToolTip(self.tr("panel.navigator"))
         self._transform = QTransform()
 
     # ------------------------------------------------------------------
@@ -114,7 +115,7 @@ class NavigatorPanel(QDockWidget):
             Qt.DockWidgetArea.LeftDockWidgetArea
             | Qt.DockWidgetArea.RightDockWidgetArea
         )
-        self.widget = NavigatorWidget(view, self)
+        self.widget = NavigatorWidget(view, self, tr)
         self.setWidget(self.widget)
         view.zoomChanged.connect(lambda _z: self.widget.update())
         view.documentChanged.connect(lambda _l: self.widget.update())

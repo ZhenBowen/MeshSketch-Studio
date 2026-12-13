@@ -50,7 +50,7 @@ class MeshDialog(QDialog):
         root.addLayout(mode_row)
 
         strategy_row = QHBoxLayout()
-        strategy_row.addWidget(QLabel("Strategy", self))
+        strategy_row.addWidget(QLabel(tr("dialog.mesh.strategy"), self))
         self.strategy_combo = QComboBox(self)
         self.strategy_combo.addItem(tr("dialog.mesh.strategy_count"), "count")
         self.strategy_combo.addItem(tr("dialog.mesh.strategy_plate"), "plate")

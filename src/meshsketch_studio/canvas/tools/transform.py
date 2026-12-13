@@ -160,7 +160,7 @@ class RotateTool(CanvasTool):
     def mouse_press(self, point: Vec2, event: QMouseEvent) -> None:
         shapes = self.view.selected_shapes()
         if not shapes:
-            self.view.statusMessage.emit(self.view.tr("Select a shape first"))
+            self.view.statusMessage.emit(self.view.tr("status.select_shape_first"))
             return
         box = self.view.shape_selection_box()
         if box is None:

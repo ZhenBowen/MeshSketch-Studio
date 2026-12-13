@@ -13,6 +13,7 @@ from .. import __version__
 from ..core.document import Project
 from ..core.undo import UndoStack
 from ..services.i18n import Translator
+from ..services.naming import display_name
 from ..services.logging_setup import get_logger
 from ..services.settings import Settings
 from .dialogs.command_palette import CommandPalette
@@ -180,7 +181,8 @@ class MainWindow(ActionsMixin, DocumentMixin, EditMixin, HighlightMixin,
             log.exception("Unable to save dock layout")
     def _command_palette(self) -> None:
         favorites = list(self.settings.get("general.command_favorites", []) or [])
-        palette = CommandPalette(list(self._actions.values()), self, favorites=favorites)
+        palette = CommandPalette(list(self._actions.values()), self, favorites=favorites,
+                                 tr=self.tr)
 
         def _remember(keys: list[str]) -> None:
             self.settings.set("general.command_favorites", list(keys))
@@ -190,12 +192,17 @@ class MainWindow(ActionsMixin, DocumentMixin, EditMixin, HighlightMixin,
         palette.exec()
     def _show_shortcuts(self) -> None:
         lines = [
-            "Ctrl+N  New project", "Ctrl+O  Open", "Ctrl+S  Save", "Ctrl+Shift+S  Save As",
-            "Ctrl+E  Export", "Ctrl+Z / Ctrl+Y  Undo / Redo", "Ctrl+C/V/X/D  Copy/Paste/Cut/Duplicate",
-            "Del  Delete", "Ctrl+A  Select all", "Esc  Deselect / cancel tool",
-            "F  Zoom to fit", "Ctrl+Shift+F  Zoom to selection", "Tab  Canvas only",
-            "Ctrl+Shift+R  Reset layout", "Ctrl+K  Command palette", "Ctrl+,  Settings",
-            "1 / 2 / 3  Geometry / Grid / All selection filters", "G  Toggle snapping",
+            f"{keys}  {self.tr(item)}" for keys, item in (
+                ("Ctrl+N", "shortcuts.item.new"), ("Ctrl+O", "shortcuts.item.open"),
+                ("Ctrl+S", "shortcuts.item.save"), ("Ctrl+Shift+S", "shortcuts.item.save_as"),
+                ("Ctrl+E", "shortcuts.item.export"), ("Ctrl+Z / Ctrl+Y", "shortcuts.item.undo_redo"),
+                ("Ctrl+C/V/X/D", "shortcuts.item.clipboard"), ("Del", "shortcuts.item.delete"),
+                ("Ctrl+A", "shortcuts.item.select_all"), ("Esc", "shortcuts.item.escape"),
+                ("F", "shortcuts.item.fit"), ("Ctrl+Shift+F", "shortcuts.item.zoom_selection"),
+                ("Tab", "shortcuts.item.canvas_only"), ("Ctrl+Shift+R", "shortcuts.item.reset_layout"),
+                ("Ctrl+K", "shortcuts.item.palette"), ("Ctrl+,", "shortcuts.item.settings"),
+                ("1 / 2 / 3", "shortcuts.item.filters"), ("G", "shortcuts.item.snap"),
+            )
         ]
         if self._shortcut_conflicts:
             lines.append("")
@@ -229,16 +236,11 @@ class MainWindow(ActionsMixin, DocumentMixin, EditMixin, HighlightMixin,
         super().showEvent(event)
         QTimer.singleShot(0, self._clamp_floating_docks)
     def _about(self) -> None:
-        QMessageBox.about(
-            self, self.tr("action.about"),
-            f"MeshSketch Studio {__version__}\n\n"
-            "Technical sketch and mesh documentation for research and engineering.\n"
-            "PySide6 · pure-Python geometry · JSON project format.",
-        )
+        QMessageBox.about(self, self.tr("action.about"), self.tr("about.text", version=__version__))
     def _on_document_changed(self, label: str = "") -> None:
         self._sync_layout()
         self._refresh_all()
-        self.statusBar().showMessage(label, 2000)
+        self.statusBar().showMessage(self.translator.undo_label(label), 2000)
     def _on_selection_changed(self) -> None:
         if getattr(self, "_refreshing", False):
             return
@@ -270,7 +272,7 @@ class MainWindow(ActionsMixin, DocumentMixin, EditMixin, HighlightMixin,
         if self.project is None:
             return f"MeshSketch Studio {__version__}"
         marker = " *" if self.view.is_dirty() else ""
-        return f"{self.project.name}{marker} — MeshSketch Studio"
+        return f"{display_name(self.tr, self.project.name)}{marker} — MeshSketch Studio"
     def _update_objects_label(self) -> None:
         layout = self.view.document
         if layout is None:
@@ -279,8 +281,8 @@ class MainWindow(ActionsMixin, DocumentMixin, EditMixin, HighlightMixin,
         nodes = sum((mesh.nx + 1) * (mesh.ny + 1) for mesh in layout.meshes)
         cells = sum(mesh.nx * mesh.ny for mesh in layout.meshes)
         self.objects_label.setText(
-            f"{len(layout.meshes)} meshes · {nodes} nodes · {cells} cells · "
-            f"{len(layout.shapes)} shapes"
+            self.tr("status.objects", meshes=len(layout.meshes), nodes=nodes,
+                    cells=cells, shapes=len(layout.shapes))
         )
     def _update_zoom_label(self, value: float) -> None:
         self.zoom_label.setText(f"{value * 100:.0f}%")

@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from ...canvas.view import CanvasView
 from ...core.document import HighlightGroup, Layout, Project, Ref
 from ...core.entities import Shape
+from ...services.naming import display_name
 
 ROLE_REF = Qt.ItemDataRole.UserRole
 ROLE_KIND = Qt.ItemDataRole.UserRole + 1
@@ -163,7 +164,7 @@ class ProjectPanel(QDockWidget):
             return
         active = active or (project.layouts[0] if project.layouts else None)
         for layout in project.layouts:
-            root = QTreeWidgetItem([layout.name])
+            root = QTreeWidgetItem([display_name(self.tr, layout.name)])
             root.setData(0, ROLE_KIND, KIND_LAYOUT)
             root.setData(0, ROLE_ID, layout.id)
             self.tree.addTopLevelItem(root)
@@ -174,7 +175,8 @@ class ProjectPanel(QDockWidget):
 
             meshes = self._add_category(root, "meshes", self.tr("panel.meshes"), len(layout.meshes))
             for mesh in layout.meshes:
-                item = self._leaf(meshes, mesh.name, KIND_REF, Ref.mesh(mesh.id))
+                item = self._leaf(meshes, display_name(self.tr, mesh.name),
+                                  KIND_REF, Ref.mesh(mesh.id))
                 if not mesh.visible:
                     item.setForeground(0, Qt.GlobalColor.gray)
 
@@ -182,7 +184,8 @@ class ProjectPanel(QDockWidget):
                 root, "components", self.tr("panel.components"), len(layout.shapes)
             )
             for shape in layout.shapes:
-                item = self._leaf(components, shape.name, KIND_REF, Ref.shape(shape.id))
+                item = self._leaf(components, display_name(self.tr, shape.name),
+                                  KIND_REF, Ref.shape(shape.id))
                 if not shape.visible:
                     item.setForeground(0, Qt.GlobalColor.gray)
                 for group in layout.highlights:
@@ -201,7 +204,7 @@ class ProjectPanel(QDockWidget):
                 len(layout.selection_sets),
             )
             for selection_set in layout.selection_sets:
-                item = QTreeWidgetItem([selection_set.name])
+                item = QTreeWidgetItem([display_name(self.tr, selection_set.name)])
                 item.setData(0, ROLE_KIND, KIND_CATEGORY)
                 item.setData(0, ROLE_ID, selection_set.id)
                 sets.addChild(item)
@@ -210,8 +213,8 @@ class ProjectPanel(QDockWidget):
                 root, "annotations", self.tr("panel.annotations"), len(layout.annotations)
             )
             for annotation in layout.annotations:
-                self._leaf(annotations, annotation.text or annotation.kind,
-                           KIND_REF, Ref.annotation(annotation.id))
+                label = annotation.text or self.tr(f"annotation.kind.{annotation.kind}")
+                self._leaf(annotations, label, KIND_REF, Ref.annotation(annotation.id))
 
         self._apply_expansion(expanded)
         self._restore_selection()
@@ -292,7 +295,7 @@ class ProjectPanel(QDockWidget):
         return item
 
     def _highlight_leaf(self, parent: QTreeWidgetItem, group: HighlightGroup) -> QTreeWidgetItem:
-        item = QTreeWidgetItem([group.name])
+        item = QTreeWidgetItem([display_name(self.tr, group.name)])
         item.setData(0, ROLE_KIND, KIND_HIGHLIGHT)
         item.setData(0, ROLE_ID, group.id)
         item.setToolTip(0, f"{len(group.refs)}")

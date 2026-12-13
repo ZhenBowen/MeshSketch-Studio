@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from ...canvas.view import CanvasView
 from ...core.document import Layout
 from ...core.layers import Layer
+from ...services.naming import display_name
 
 COLUMN_NAME = 0
 COLUMN_VISIBLE = 1
@@ -114,7 +115,7 @@ class LayersPanel(QDockWidget):
             return
         self.setEnabled(True)
         for layer in sorted(layout.layers, key=lambda item: item.order, reverse=True):
-            item = QTreeWidgetItem(self.table, [layer.name, "", "", "", ""])
+            item = QTreeWidgetItem(self.table, [display_name(self.tr, layer.name), "", "", "", ""])
             item.setData(COLUMN_NAME, Qt.ItemDataRole.UserRole, layer.id)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             for column, attr in COLUMN_ATTRS.items():
