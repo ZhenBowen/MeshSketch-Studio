@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Fixes from the 2026-12-14 review (colours and defaults)
+
+- **New colour dialog** wherever a colour is chosen (properties panel, style
+  menu, highlight commands): a fixed palette of nine columns
+  (红 橙 黄 绿 青 蓝 紫 灰 黑), six steps each from light to dark, and a separate
+  "recently used" row of ten. A colour picked anywhere is remembered in the
+  settings file and offered in every other colour field, also after a restart;
+  the fixed palette never changes. "更多颜色…" still opens the system picker.
+- **Defaults**: new shapes have no fill and a 1 mm line; highlight groups,
+  plain and shape-owned, start at `#FF7700`; a new mesh is black with dashed
+  inner lines (their width is unchanged) and a black 1 mm border. Objects
+  already in saved projects are untouched.
+
+### Tests
+
+- 232 passing (was 225): the palette, recent colours remembered, capped and
+  shared between the properties panel and the tree, defaults of new objects.
+
 ### Fixes from the 2026-12-14 review (language)
 
 - **Default names are shown in the current language.** A new circle was called

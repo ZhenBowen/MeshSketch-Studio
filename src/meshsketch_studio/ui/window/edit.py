@@ -25,12 +25,12 @@ from ...core.transform_ops import scale_objects
 from ...services.export import ExportOptions
 from ...services.export import export_document
 from ..dialogs.array_dialog import ArrayDialog
+from ..dialogs.color_dialog import pick_color
 from ..dialogs.export_dialog import ExportDialog
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QApplication
-from PySide6.QtWidgets import QColorDialog
 from PySide6.QtWidgets import QInputDialog
 from PySide6.QtWidgets import QMessageBox
 from pathlib import Path
@@ -471,14 +471,9 @@ class EditMixin:
             self.view.statusMessage.emit(self.tr("status.nothing_selected"))
             return
         current = shapes[0].style.fill_color if target == "fill" else shapes[0].style.stroke_color
-        color = QColorDialog.getColor(
-            QColor(current),
-            self,
-            self.tr("action.style_fill" if target == "fill" else "action.style_stroke"),
-        )
-        if not color.isValid():
+        value = pick_color(self.tr, current, self.settings, self)
+        if not value:
             return
-        value = color.name()
 
         def apply() -> None:
             for shape in shapes:

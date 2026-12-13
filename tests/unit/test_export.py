@@ -158,6 +158,8 @@ def test_dxf_entities(tmp_path: Path) -> None:
 
 def test_pdf_is_vector_document(tmp_path: Path, qapp) -> None:
     layout = _layout()
+    for shape in layout.shapes:            # filled, so the page has real content
+        shape.style.fill_enabled = True
     target = tmp_path / "out.pdf"
     export_document(layout, ExportOptions(fmt="pdf", path=str(target), dpi=300),
                     _paint_factory(layout, 300 / 25.4))

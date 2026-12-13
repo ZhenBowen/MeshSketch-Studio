@@ -13,7 +13,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
-    QColorDialog,
     QComboBox,
     QDockWidget,
     QDoubleSpinBox,
@@ -36,6 +35,7 @@ from ...core.entities import Shape
 from ...core.mathutil import Vec2
 from ...core.mesh import Mesh
 from ...services.naming import display_name
+from ..dialogs.color_dialog import pick_color
 from ..widgets import MathDoubleSpinBox
 
 LINE_STYLES = ("solid", "dash", "dot", "dashdot")
@@ -43,10 +43,12 @@ NODE_SHAPES = ("circle", "square", "cross", "diamond")
 
 
 class PropertiesPanel(QDockWidget):
-    def __init__(self, view: CanvasView, tr, parent=None) -> None:
+    def __init__(self, view: CanvasView, tr, parent=None, settings=None) -> None:
         super().__init__(tr("panel.properties"), parent)
         self.view = view
         self.tr = tr
+        # Application settings, for the shared list of recently used colours.
+        self.settings = settings
         self._layout: Layout | None = None
         self._updating = False
         self.setObjectName("PropertiesDock")
@@ -353,10 +355,10 @@ class PropertiesPanel(QDockWidget):
         button.setStyleSheet(f"background: {getter()}; border: 1px solid #CBD5E1;")
 
         def pick() -> None:
-            colour = QColorDialog.getColor(QColor(getter()), self, label)
-            if colour.isValid():
-                apply(colour.name())
-                button.setStyleSheet(f"background: {colour.name()}; border: 1px solid #CBD5E1;")
+            colour = pick_color(self.tr, getter(), self.settings, self)
+            if colour:
+                apply(colour)
+                button.setStyleSheet(f"background: {colour}; border: 1px solid #CBD5E1;")
 
         button.clicked.connect(pick)
         form.addRow(label, button)

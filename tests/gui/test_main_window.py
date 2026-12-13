@@ -322,14 +322,14 @@ def test_highlight_selection_creates_and_clears_group(window, monkeypatch):
     window.view.document.add_shape(shape)
     window.view.set_selection({Ref.shape(shape.id)})
     monkeypatch.setattr(
-        "meshsketch_studio.ui.window.highlight.QColorDialog.getColor",
-        lambda *args, **kwargs: QColor("#FFC000"),
+        "meshsketch_studio.ui.window.highlight.pick_color",
+        lambda *args, **kwargs: "#FFC000",
     )
     window._highlight_selection()
     layout = window.view.document
     assert len(layout.highlights) == 1
     group = layout.highlights[0]
-    assert group.color == "#ffc000"
+    assert group.color == "#FFC000"
     assert group.refs == [Ref.shape(shape.id)]
 
     window._toggle_highlights()
@@ -529,13 +529,14 @@ def test_mesh_panel_exposes_line_style_controls(window) -> None:
 
     combos = _panel_widgets(window, "combo")
     datas = {c.currentData() for c in combos}
-    assert "solid" in datas          # line style combo is present
+    assert mesh.style.line_style == "dash"     # the default for a new mesh
+    assert "dash" in datas           # line style combo is present, on the default
     assert "square" in datas         # node shape combo is present
     assert "circle" in datas
 
     line_combo = next(c for c in combos if c.currentData() == mesh.style.line_style)
-    line_combo.setCurrentIndex(line_combo.findData("dash"))
-    assert mesh.style.line_style == "dash"
+    line_combo.setCurrentIndex(line_combo.findData("solid"))
+    assert mesh.style.line_style == "solid"
 
 
 def test_mesh_panel_exposes_line_opacity(window) -> None:

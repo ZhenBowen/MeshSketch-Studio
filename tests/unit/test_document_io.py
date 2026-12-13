@@ -24,7 +24,7 @@ def sample_layout() -> Document:
 def test_hit_test_opaque_shape_does_not_hide_grid_a11() -> None:
     layout = sample_layout()
     shape = layout.shapes[0]
-    assert shape.style.fill_enabled
+    shape.style.fill_enabled = True        # the scenario is an opaque shape
     hits = layout.hit_test(Vec2(10, 10), 1.0, {"grid.node"})
     assert any(ref.kind == "node" for ref in hits)
     shape_hits = layout.hit_test(Vec2(10, 10), 1.0, {"geo.object"})

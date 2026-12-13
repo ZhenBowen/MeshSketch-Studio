@@ -1090,3 +1090,81 @@ def test_flow_u_default_names_follow_the_language(window) -> None:
     window.translator.set_language("en")
     window.retranslate()
     assert labels()[2] == "Circle of life"
+
+
+# ---------------------------------------------------------------------------
+# Flow V: new objects use the defaults the user asked for
+# ---------------------------------------------------------------------------
+def test_flow_v_new_objects_use_the_new_defaults(window) -> None:
+    window._new_mesh()
+    layout = window.view.document
+    mesh = layout.meshes[0]
+
+    # 1. a new mesh: black dashed lines, black 1 mm border, inner width kept
+    style = mesh.style
+    assert (style.line_color, style.line_style, style.line_width) == ("#000000", "dash", 0.12)
+    assert (style.outer_color, style.outer_width) == ("#000000", 1.0)
+
+    # 2. a new shape: no fill, 1 mm line
+    shape = draw_rect(window, Vec2(40, 40), Vec2(140, 100))
+    assert shape.style.fill_enabled is False
+    assert shape.style.stroke_width == 1.0
+    # nothing covers the grid inside it
+    inside = _cell_image(window, mesh, 3, 3).pixelColor(20, 20).name()
+    assert inside == "#ffffff", "the middle of an unfilled rectangle shows the background"
+
+    # 3. highlight groups, plain and owned by a shape, start at #FF7700
+    window._on_category_action("new_highlight", "")
+    manual = layout.highlights[0]
+    assert manual.color == "#FF7700"
+    window._on_shape_action("new_highlight", shape.id)
+    owned = next(g for g in layout.highlights if g.kind == "shape")
+    assert owned.color == "#FF7700"
+    window._on_highlight_group_selected("")
+    covered = _cell_image(window, mesh, 2, 2).pixelColor(20, 20).name()
+    assert covered != "#ffffff", "the owned group paints its cells"
+
+
+# ---------------------------------------------------------------------------
+# Flow W: recently used colours are shared by every colour field
+# ---------------------------------------------------------------------------
+def test_flow_w_recent_colours_are_shared(window, monkeypatch) -> None:
+    from PySide6.QtWidgets import QDialog, QFormLayout
+
+    from meshsketch_studio.ui.dialogs.color_dialog import DEFAULT_COLUMNS, ColorDialog
+
+    window._new_mesh()
+    shape = draw_rect(window, Vec2(40, 40), Vec2(140, 100))
+    window._on_category_action("new_highlight", "")
+    window._on_highlight_group_selected("")
+    group = window.view.document.highlights[0]
+
+    opened: list[ColorDialog] = []
+    choices = iter(["#4DBBD5", "#E64B35"])
+
+    def accept(dialog: ColorDialog) -> int:
+        dialog.select(next(choices))
+        opened.append(dialog)
+        dialog.accept()
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ColorDialog, "exec", accept)
+
+    # 1. the rectangle's line colour, from the properties panel
+    panel = window.properties_panel
+    button = panel._colour_row(QFormLayout(), "线框",
+                               lambda: shape.style.stroke_color,
+                               lambda colour: setattr(shape.style, "stroke_color", colour))
+    button.click()
+    assert shape.style.stroke_color == "#4DBBD5"
+    assert window.settings.get("colors.recent") == ["#4DBBD5"]
+    # the default palette is the fixed one and does not contain the recent list
+    assert tuple(opened[0]._default_buttons) == tuple(
+        colour for _key, column in DEFAULT_COLUMNS for colour in column)
+
+    # 2. the highlight's colour, from the tree: the same recent list is there
+    window._on_highlight_action("colour", group.id)
+    assert opened[-1].recent() == ["#4DBBD5"]
+    assert "#4DBBD5" in opened[-1]._recent_buttons
+    assert group.color == "#E64B35"
+    assert window.settings.get("colors.recent") == ["#E64B35", "#4DBBD5"]

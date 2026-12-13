@@ -14,8 +14,8 @@ from ...core.document import HighlightGroup
 from ...core.document import Ref
 from ...core.document import SelectionSet
 from ...services.naming import display_name
+from ..dialogs.color_dialog import pick_color
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QColorDialog
 from PySide6.QtWidgets import QInputDialog
 
 
@@ -162,18 +162,17 @@ class HighlightMixin:
         if not refs:
             self.statusBar().showMessage(self.tr("status.nothing_selected"), 3000)
             return
-        color = QColorDialog.getColor(
-            QColor(self.settings.get("selection.highlight_color", "#FFC000")),
-            self,
-            self.tr("action.highlight_add"),
+        color = pick_color(
+            self.tr, self.settings.get("selection.highlight_color", "#FF7700"),
+            self.settings, self,
         )
-        if not color.isValid():
+        if not color:
             return
-        self.settings.set("selection.highlight_color", color.name())
+        self.settings.set("selection.highlight_color", color)
         self.view.begin_edit()
         group = HighlightGroup(
             name=layout.unique_name(f"{self.tr('highlight.name')} {len(layout.highlights) + 1}"),
-            color=color.name(),
+            color=color,
             refs=list(refs),
         )
         layout.highlights.append(group)
@@ -268,7 +267,6 @@ class HighlightMixin:
             shape = layout.shape(shape_id)
             if shape is not None:
                 group.name = layout.unique_name(f"Highlight - {shape.name}")
-                group.color = shape.style.stroke_color
         self.view.begin_edit()
         layout.highlights.append(group)
         self.view.commit_edit("New highlight group")
@@ -284,12 +282,11 @@ class HighlightMixin:
             group.visible = not group.visible
             self.view.commit_edit("Toggle highlight group")
         elif action == "colour":
-            colour = QColorDialog.getColor(QColor(group.color), self,
-                                           self.tr("action.highlight_colour"))
-            if not colour.isValid():
+            colour = pick_color(self.tr, group.color, self.settings, self)
+            if not colour:
                 return
             self.view.begin_edit()
-            group.color = colour.name()
+            group.color = colour
             self.view.commit_edit("Highlight colour")
         elif action == "rename":
             name, ok = QInputDialog.getText(self, self.tr("action.highlight_rename"),

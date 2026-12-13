@@ -74,7 +74,7 @@ class MainWindow(ActionsMixin, DocumentMixin, EditMixin, HighlightMixin,
         # -- docks ------------------------------------------------------
         self.project_panel = ProjectPanel(self.view, self.tr, self)
         self.layers_panel = LayersPanel(self.view, self.tr, self)
-        self.properties_panel = PropertiesPanel(self.view, self.tr, self)
+        self.properties_panel = PropertiesPanel(self.view, self.tr, self, settings=self.settings)
         for dock in (self.project_panel, self.layers_panel, self.properties_panel):
             dock.setAllowedAreas(Qt.DockWidgetArea.AllDockWidgetAreas)
         self._dock_left_column(layers=True)

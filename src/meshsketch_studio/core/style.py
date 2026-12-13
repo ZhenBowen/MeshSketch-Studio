@@ -35,12 +35,13 @@ def _from_dict(cls, data: dict[str, Any] | None):
 
 @dataclass
 class ShapeStyle:
-    fill_enabled: bool = True
+    # New shapes are outlines: no fill, and a 1 mm line.
+    fill_enabled: bool = False
     fill_color: str = "#DCE6F1"
     fill_opacity: float = 0.65
     stroke_enabled: bool = True
     stroke_color: str = "#1F3864"
-    stroke_width: float = 0.35
+    stroke_width: float = 1.0
     stroke_opacity: float = 1.0
     line_style: str = "solid"
     marker_start: str = "none"
@@ -70,12 +71,13 @@ class ShapeStyle:
 
 @dataclass
 class MeshStyle:
-    line_color: str = "#7F97B2"
+    # A new mesh is drawn in black: dashed inner lines, a solid 1 mm border.
+    line_color: str = "#000000"
     line_width: float = 0.12
-    line_style: str = "solid"
+    line_style: str = "dash"
     line_opacity: float = 1.0
-    outer_color: str = "#1F3864"
-    outer_width: float = 0.45
+    outer_color: str = "#000000"
+    outer_width: float = 1.0
     fill_enabled: bool = False
     fill_color: str = "#F4F8FC"
     fill_opacity: float = 0.35
@@ -97,8 +99,8 @@ class MeshStyle:
     def from_dict(cls, data: dict[str, Any] | None) -> "MeshStyle":
         style = _from_dict(cls, data)
         for name, fallback in (
-            ("line_color", "#7F97B2"),
-            ("outer_color", "#1F3864"),
+            ("line_color", "#000000"),
+            ("outer_color", "#000000"),
             ("node_color", "#C00000"),
             ("fill_color", "#F4F8FC"),
             ("cell_color", "#F4F8FC"),

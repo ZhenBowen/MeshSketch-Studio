@@ -223,7 +223,7 @@ class Annotation:
 class HighlightGroup:
     id: str = field(default_factory=lambda: new_id("hi_"))
     name: str = "Highlight"
-    color: str = "#FFC000"
+    color: str = "#FF7700"
     refs: list[Ref] = field(default_factory=list)
     visible: bool = True
     # "manual" groups are filled by clicking; "shape" groups are owned by a
@@ -253,7 +253,7 @@ class HighlightGroup:
         return cls(
             id=str(data.get("id") or new_id("hi_")),
             name=str(data.get("name", "Highlight")),
-            color=str(data.get("color", "#FFC000")),
+            color=str(data.get("color", "#FF7700")),
             refs=refs_from_dict(data.get("refs", [])),
             visible=bool(data.get("visible", True)),
             kind=kind if kind in ("manual", "shape") else "manual",

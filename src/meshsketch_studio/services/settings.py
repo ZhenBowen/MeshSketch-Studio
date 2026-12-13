@@ -27,6 +27,8 @@ DEFAULTS: dict[str, Any] = {
     "canvas.rubber_band": True,
     "selection.color": "#2F80ED",
     "selection.hover_color": "#F2994A",
+    # Colours the user picked, most recent first (see ui/dialogs/color_dialog.py).
+    "colors.recent": [],
     "selection.max_objects": 20000,
     "geometry.default_stroke_width": 0.35,
     "layers.default_opacity": 1.0,
