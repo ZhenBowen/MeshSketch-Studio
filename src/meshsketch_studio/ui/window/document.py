@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ...services.naming import display_name
 from ...services.logging_setup import get_logger
 
 log = get_logger(__name__)
@@ -245,7 +246,7 @@ class DocumentMixin:
         if not self.project:
             return
         for layout in self.project.layouts:
-            action = menu.addAction(layout.name)
+            action = menu.addAction(display_name(self.tr, layout.name))
             action.setCheckable(True)
             action.setChecked(layout.id == self.project.active_layout_id)
             action.triggered.connect(lambda _c=False, target=layout: self._activate_layout(target))

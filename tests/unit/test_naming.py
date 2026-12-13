@@ -43,6 +43,23 @@ def test_defaults_written_in_chinese_show_in_english() -> None:
     assert display_name(tr, "网格线") == "Grid lines"
 
 
+def test_names_written_by_older_versions() -> None:
+    zh, en = Translator("zh"), Translator("en")
+    # the shape-owned group used to be named with a colon, which the name
+    # sanitiser turned into an underscore
+    for stored in ("高亮组_Rect", "Highlight group_Rect", "Highlight - Rect"):
+        assert display_name(zh, stored) == "高亮：矩形"
+        assert display_name(en, stored) == "Highlight: Rectangle"
+    # when the shape itself carries a Chinese name, that name is the user's
+    assert display_name(en, "高亮：矩形") == "Highlight: 矩形"
+    # "highlight the selection" used to name its group in the active language
+    assert display_name(zh, "高亮 1") == "高亮组 1"
+    assert display_name(en, "高亮 1") == "Highlight group 1"
+    assert display_name(en, "Highlight 2") == "Highlight group 2"
+    # a bare "高亮" is a name someone chose; it is left alone
+    assert display_name(en, "高亮") == "高亮"
+
+
 def test_a_name_the_user_typed_is_left_alone(tr) -> None:
     for name in ("安装平板网格", "My mesh", "Circle of life", "", "网格 (20×15)"):
         assert display_name(tr, name) == name

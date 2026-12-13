@@ -573,6 +573,16 @@ def test_flow_l_objects_hang_under_their_category(window) -> None:
     assert labels(category("meshes")) == [shown(mesh.name)]
     assert labels(category("components")) == [shown(shape.name)]
 
+    # right-click 网格 > 新添加网格, through the real menu action: the new mesh
+    # is the second child of 网格
+    menu = window.project_panel._build_context_menu(category("meshes"))
+    entries = [action for action in menu.actions() if not action.isSeparator()]
+    assert [action.text() for action in entries] == [window.tr("panel.add_mesh")]
+    entries[0].trigger()
+    root = tree.topLevelItem(0)
+    assert category("meshes").text(0) == f"{window.tr('panel.meshes')} (2)"
+    assert labels(category("meshes")) == ["网格", "网格 2"]
+
 
 # ---------------------------------------------------------------------------
 # Flow M: a shape can be put above a highlight
@@ -1001,7 +1011,9 @@ def test_flow_t_shift_snaps_the_rotation_to_the_angle_step(window) -> None:
            Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier)
     _mouse(window, QEvent.Type.MouseButtonRelease, centre + rotate(button - centre, -20.0),
            Qt.MouseButton.NoButton, Qt.KeyboardModifier.ShiftModifier)
-    assert (shape.rotation - before) % 15.0 == pytest.approx(0.0, abs=1e-6)
+    # the final angle lands on a multiple of 15 degrees, whatever it was before
+    assert shape.rotation % 15.0 == pytest.approx(0.0, abs=1e-6)
+    assert before % 15.0 != pytest.approx(0.0, abs=1.0)
 
 
 def test_flow_t_one_frame_and_one_rotate_button_for_several_shapes(window) -> None:
@@ -1062,6 +1074,15 @@ def test_flow_u_default_names_follow_the_language(window) -> None:
     assert labels() == ("布局 1", "网格", "圆")
     assert "未命名" in window.windowTitle()
     assert "个网格" in window.objects_label.text()
+    assert window._layout_tabs.tabText(0) == "布局 1"
+    window._on_shape_action("new_highlight", circle.id)
+    window._on_highlight_group_selected("")
+    owned = next(g for g in layout.highlights if g.kind == "shape")
+    assert [label for _colour, label in window.view.legend_entries()] == ["高亮：圆"]
+    window.view.tools.set_tool("highlight")
+    window.view.tools.active_tool.group_id = owned.id
+    assert "高亮：圆" in window.view.tools.active_tool.status_text()
+    window.view.tools.set_tool("select")
     window.view.tools.set_tool("rect")
     assert window.view.tools.active_tool.status_text() == "矩形：拖动绘制"
     window.view.tools.set_tool("select")
@@ -1072,6 +1093,8 @@ def test_flow_u_default_names_follow_the_language(window) -> None:
     assert labels() == ("Layout 1", "Mesh", "Circle")
     assert "Untitled" in window.windowTitle()
     assert "meshes" in window.objects_label.text()
+    assert window._layout_tabs.tabText(0) == "Layout 1"
+    assert [label for _colour, label in window.view.legend_entries()] == ["Highlight: Circle"]
     window.view.tools.set_tool("rect")
     assert window.view.tools.active_tool.status_text() == "Rectangle: drag to draw"
     window.view.tools.set_tool("select")
@@ -1468,3 +1491,121 @@ def test_flow_u_leaving_the_name_field_alone_changes_nothing(window) -> None:
     field.editingFinished.emit()
     assert mesh.name == "安装平板"
     assert window.view.undo_stack.count == steps + 1
+
+
+# ---------------------------------------------------------------------------
+# Flow X2: the small things a second look turned up
+# ---------------------------------------------------------------------------
+def test_flow_x2_details(window, tmp_path, monkeypatch) -> None:
+    from PySide6.QtWidgets import QFormLayout, QLineEdit, QToolButton
+
+    from meshsketch_studio.core.document import HighlightGroup
+    from meshsketch_studio.ui.panels.project_panel import ROLE_ID
+
+    view = window.view
+    window._new_mesh()
+    mesh = view.document.meshes[0]
+    shape = draw_rect(window, Vec2(40, 40), Vec2(140, 100))
+
+    # 1. a shape that gets a highlight group is open in the tree, so the new
+    #    group can be seen
+    window._on_shape_action("new_highlight", shape.id)
+    window._on_highlight_group_selected("")
+    tree = window.project_panel.tree
+    root = tree.topLevelItem(0)
+    components = next(root.child(i) for i in range(root.childCount())
+                      if str(root.child(i).data(0, ROLE_ID)) == "components")
+    assert components.child(0).isExpanded()
+    assert components.child(0).childCount() == 1
+
+    # 2. a search opens branches, but clearing it puts the user's own state back
+    window.project_panel.refresh(window.project, view.document)
+    root = window.project_panel.tree.topLevelItem(0)
+    components = next(root.child(i) for i in range(root.childCount())
+                      if str(root.child(i).data(0, ROLE_ID)) == "components")
+    components.setExpanded(False)
+    window.project_panel.search.setText("矩形")
+    assert components.isExpanded()
+    window.project_panel.search.setText("")
+    assert not components.isExpanded()
+    components.setExpanded(True)
+
+    # 3. the section state follows a change of language
+    panel = window.properties_panel
+    view.set_selection({Ref.mesh(mesh.id)})
+    toggles = [b for b in panel._content.findChildren(QToolButton) if b.isCheckable()]
+    fill_toggle = next(b for b in toggles if b.text() == window.tr("property.section.fill"))
+    fill_toggle.setChecked(False)
+    window.translator.set_language("en")
+    window.retranslate()
+    toggles = [b for b in panel._content.findChildren(QToolButton) if b.isCheckable()]
+    fill_toggle = next(b for b in toggles if b.text() == "Fill")
+    assert not fill_toggle.isChecked()
+    window.translator.set_language("zh")
+    window.retranslate()
+
+    # 4. the layer box lists layer names in the current language
+    view.set_selection({Ref.shape(shape.id)})
+    from PySide6.QtWidgets import QComboBox
+
+    def layer_combo():
+        combos = panel._content.findChildren(QComboBox)
+        return next(c for c in combos
+                    if c.count() == len(view.document.layers)
+                    and c.itemData(0) == view.document.layers[0].id)
+
+    window.translator.set_language("en")
+    window.retranslate()
+    view.set_selection({Ref.shape(shape.id)})
+    assert layer_combo().itemText(0) == "Plate / background"
+    window.translator.set_language("zh")
+    window.retranslate()
+
+    # 5. typing in a field and then dragging on the canvas keeps what was typed
+    view.set_selection({Ref.shape(shape.id)})
+    from PySide6.QtTest import QTest
+
+    x_spin = panel._live_spins["x"]
+    x_spin.lineEdit().setFocus()
+    x_spin.lineEdit().selectAll()
+    QTest.keyClicks(x_spin.lineEdit(), "150")      # typed, not confirmed with Enter
+    assert x_spin.lineEdit().isModified()
+    assert x_spin.value() != pytest.approx(150.0)
+    shape.move_to(Vec2(77, 88))
+    panel.sync_live_values()
+    assert x_spin.lineEdit().text() == "150"
+    assert panel._live_spins["y"].value() == pytest.approx(88.0)
+    x_spin.lineEdit().setModified(False)
+
+    # 6. confirming the rename dialog without a change renames nothing
+    from PySide6.QtWidgets import QInputDialog
+    group = view.document.highlights[0]
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: (kwargs["text"], True))
+    steps = view.undo_stack.count
+    window._on_highlight_action("rename", group.id)
+    assert group.name == "Highlight - Rect"
+    assert view.undo_stack.count == steps
+
+    # 7. the "outline" style preset really is an outline
+    view.set_selection({Ref.shape(shape.id)})
+    window._actions["action.style_preset.outline"].trigger()
+    assert shape.style.fill_enabled is False
+    assert shape.style.stroke_enabled is True
+
+    # 8. a colour that is not a colour in a file falls back to the default
+    data = view.document.to_dict()
+    data["highlights"][0]["color"] = "red"
+    from meshsketch_studio.core.document import Layout
+    assert Layout.from_dict(data).highlights[0].color == "#FF7700"
+
+    # 9. the title translates the default name until the project is saved;
+    #    after that it shows the file name the user chose, as it is
+    assert window.windowTitle().startswith("未命名")
+    from PySide6.QtWidgets import QFileDialog
+
+    path = tmp_path / "Circle.msketch"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(path), ""))
+    window._save_as()
+    assert window.current_path == path
+    assert path.exists()
+    assert window.windowTitle().startswith("Circle")

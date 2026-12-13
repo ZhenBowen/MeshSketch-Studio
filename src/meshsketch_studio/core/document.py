@@ -13,7 +13,7 @@ from .ids import new_id, unique_name
 from .layers import Layer
 from .mathutil import EPS, Vec2, bbox, distance, point_segment_distance
 from .mesh import Mesh
-from .style import AnnotationStyle
+from .style import AnnotationStyle, normalize_color
 
 
 # ---------------------------------------------------------------------------
@@ -253,7 +253,7 @@ class HighlightGroup:
         return cls(
             id=str(data.get("id") or new_id("hi_")),
             name=str(data.get("name", "Highlight")),
-            color=str(data.get("color", "#FF7700")),
+            color=normalize_color(str(data.get("color", "#FF7700")), "#FF7700"),
             refs=refs_from_dict(data.get("refs", [])),
             visible=bool(data.get("visible", True)),
             kind=kind if kind in ("manual", "shape") else "manual",

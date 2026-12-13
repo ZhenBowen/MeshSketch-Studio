@@ -143,7 +143,7 @@ class HighlightMixin:
         if layout is None:
             return
         for selection_set in layout.selection_sets:
-            action = menu.addAction(selection_set.name)
+            action = menu.addAction(display_name(self.tr, selection_set.name))
             action.triggered.connect(
                 lambda _c=False, s=selection_set: self._apply_selection_set(s))
         menu.addSeparator()
@@ -171,7 +171,8 @@ class HighlightMixin:
         self.settings.set("selection.highlight_color", color)
         self.view.begin_edit()
         group = HighlightGroup(
-            name=layout.unique_name(f"{self.tr('highlight.name')} {len(layout.highlights) + 1}"),
+            # language-neutral, like the groups made from the tree
+            name=layout.unique_name(f"Highlight {len(layout.highlights) + 1}"),
             color=color,
             refs=list(refs),
         )
@@ -289,10 +290,13 @@ class HighlightMixin:
             group.color = colour
             self.view.commit_edit("Highlight colour")
         elif action == "rename":
+            shown = display_name(self.tr, group.name)
             name, ok = QInputDialog.getText(self, self.tr("action.highlight_rename"),
-                                            self.tr("property.highlight_name"), text=group.name)
+                                            self.tr("property.highlight_name"), text=shown)
             if not ok or not name.strip():
                 return
+            if name.strip() in (group.name, shown):
+                return      # confirmed without a change; not a rename
             self.view.begin_edit()
             group.name = layout.unique_name(name.strip())
             self.view.commit_edit("Rename highlight group")

@@ -104,6 +104,8 @@ class ProjectPanel(QDockWidget):
         # from inside its own selection handler would delete the item that is
         # currently emitting the signal.
         self._selecting = False
+        # What the user had open before a search forced nodes open.
+        self._pre_filter_expansion: dict[str, bool] | None = None
         self.setObjectName("ProjectDock")
         self.setAllowedAreas(
             Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea
@@ -247,13 +249,26 @@ class ProjectPanel(QDockWidget):
                       state: dict[str, bool]) -> None:
         for index in range(parent.childCount()):
             child = parent.child(index)
-            state[self._node_key(child, layout_id)] = child.isExpanded()
+            # Only nodes that have something to open are recorded.  A node
+            # that was a leaf has no state, so when it gains a child (a shape
+            # gets a highlight group) it starts open instead of staying shut.
+            if child.childCount() > 0:
+                state[self._node_key(child, layout_id)] = child.isExpanded()
             self._capture_item(child, layout_id, state)
 
     @staticmethod
     def _default_expanded(item: QTreeWidgetItem) -> bool:
-        """New nodes start open; only leaves (which have no arrow) are closed."""
-        return item.data(0, ROLE_KIND) in (KIND_LAYOUT, KIND_CATEGORY)
+        """Whether a node the user has not touched starts open.
+
+        Layouts and categories always start open, also while they are still
+        empty: an empty category that started closed would be remembered as
+        "the user closed it" and stay closed once it got its first object.
+        Any other node (a shape with a highlight group under it) starts open
+        when it has children.
+        """
+        if item.data(0, ROLE_KIND) in (KIND_LAYOUT, KIND_CATEGORY):
+            return True
+        return item.childCount() > 0
 
     def _apply_expansion(self, state: dict[str, bool]) -> None:
         """Restore the recorded state; nodes that are new keep their default.
@@ -306,8 +321,15 @@ class ProjectPanel(QDockWidget):
 
     def _apply_filter(self, text: str) -> None:
         needle = text.strip().lower()
+        if needle and self._pre_filter_expansion is None:
+            # A search opens every branch that holds a match.  Remember what
+            # the user had open, so clearing the search puts it back.
+            self._pre_filter_expansion = self._capture_expansion()
         for index in range(self.tree.topLevelItemCount()):
             self._filter_item(self.tree.topLevelItem(index), needle)
+        if not needle and self._pre_filter_expansion is not None:
+            state, self._pre_filter_expansion = self._pre_filter_expansion, None
+            self._apply_expansion(state)
 
     def _filter_item(self, item: QTreeWidgetItem, needle: str) -> bool:
         if not needle:

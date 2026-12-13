@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ...services.naming import display_name
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
 from PySide6.QtGui import QActionGroup
@@ -127,8 +129,9 @@ class ActionsMixin:
         act("action.style_stroke", self._style_stroke)
         act("action.style_copy", self._style_copy, "Ctrl+Alt+C")
         act("action.style_paste", self._style_paste, "Ctrl+Alt+V")
-        for preset in ("sketch", "solid", "outline"):
-            act(f"action.style_preset.{preset}",
+        # (menu entry, preset in core.style.SHAPE_PRESETS)
+        for entry, preset in (("sketch", "sketch"), ("solid", "solid"), ("outline", "hollow")):
+            act(f"action.style_preset.{entry}",
                 lambda _c=False, name=preset: self._apply_style_preset(name))
         act("action.check", self._check_geometry)
         act("action.measure", self._measure_selection)
@@ -338,7 +341,7 @@ class ActionsMixin:
                 tabs.removeTab(0)
             active = 0
             for index, layout in enumerate(self.project.layouts):
-                tabs.addTab(layout.name)
+                tabs.addTab(display_name(self.tr, layout.name))
                 if layout.id == self.project.active_layout_id:
                     active = index
             tabs.setCurrentIndex(active)
@@ -437,6 +440,7 @@ class ActionsMixin:
         if hasattr(self, "navigator_panel"):
             self.navigator_panel.setWindowTitle(tr("panel.navigator"))
         self._rebuild_layouts_menu()
+        self._rebuild_layout_tabs()
         self._rebuild_selection_sets_menu()
         if getattr(self, "_highlight_menu", None) is not None:
             self._highlight_menu.setTitle(tr("menu.highlight"))

@@ -13,6 +13,7 @@ from ..core.document import Document, Ref
 from ..core.mathutil import Vec2, bbox
 from ..core.snap import SnapEngine
 from ..core.undo import UndoStack
+from ..services.naming import display_name
 from .item import DocumentItem
 from .renderer import DocumentRenderer, qcolor
 from .tools.manager import ToolManager
@@ -617,12 +618,17 @@ class CanvasView(QGraphicsView):
         painter.drawText(QPointF(x0 + 8, y0 - 8), f"{length:g} mm")
         painter.restore()
 
+    def legend_entries(self) -> list[tuple[str, str]]:
+        """``(colour, label)`` for every visible highlight group."""
+        if self.document is None:
+            return []
+        return [(g.color, display_name(self.tr, g.name))
+                for g in self.document.highlights if g.visible]
+
     def _draw_legend(self, painter: QPainter) -> None:
         """Colour key for the visible highlight groups, lower-right corner."""
-        if self.document is None:
-            return
-        groups = [g for g in self.document.highlights if g.visible]
-        if not groups:
+        entries = self.legend_entries()
+        if not entries:
             return
         font = QFont()
         font.setPointSizeF(9.0)
@@ -634,20 +640,20 @@ class CanvasView(QGraphicsView):
         metrics = painter.fontMetrics()
         viewport = self.viewport().rect()
         row_height = 18.0
-        width = max(metrics.horizontalAdvance(g.name) for g in groups) + 34.0
-        height = row_height * len(groups) + 10.0
+        width = max(metrics.horizontalAdvance(label) for _colour, label in entries) + 34.0
+        height = row_height * len(entries) + 10.0
         x0 = viewport.width() - width - 16.0
         y0 = viewport.height() - height - 16.0
         painter.setPen(QPen(QColor("#CBD5E1")))
         painter.setBrush(QColor(255, 255, 255, 235))
         painter.drawRoundedRect(QRectF(x0, y0, width, height), 5, 5)
-        for index, group in enumerate(groups):
+        for index, (colour, label) in enumerate(entries):
             y = y0 + 8.0 + index * row_height
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(group.color))
+            painter.setBrush(QColor(colour))
             painter.drawRect(QRectF(x0 + 8, y, 14, 11))
             painter.setPen(QColor("#1F2933"))
-            painter.drawText(QPointF(x0 + 28, y + 10), group.name)
+            painter.drawText(QPointF(x0 + 28, y + 10), label)
         painter.restore()
 
     @staticmethod

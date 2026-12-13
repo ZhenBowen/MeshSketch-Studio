@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+### Second review pass (2026-12-14)
+
+- Names written by older versions are recognised and shown in the current
+  language: shape-owned highlight groups (`高亮组_Rect`) and groups made by
+  "highlight the selection" (`高亮 1`).
+- The layer box, the annotation attachment, the layout tabs and menu, the
+  selection-set menu, the canvas legend, the highlight status text and the
+  rename dialog now show names in the current language.
+- A section's open/closed state is kept under its translation key, so it
+  survives a change of language.
+- Confirming the rename dialog without a change no longer renames the group
+  to "… 2".
+- A shape that gets a highlight group starts open in the tree, and a search
+  no longer leaves branches open after it is cleared.
+- Shift snaps the final angle to a multiple of 15°, not the amount turned.
+- A number the user is typing is not overwritten by a drag on the canvas.
+- Once a project is saved, the window title shows the file name as chosen
+  (it is no longer run through the default-name translation).
+- A highlight colour that is not a colour in a file falls back to `#FF7700`.
+- The "只描边" style preset applied the filled preset; it is an outline now.
+
+### Tests
+
+- 240 passing (was 237).
+
 ### Found by walking the flows again (2026-12-14)
 
 - **Opening a project showed the wrong layout.** With something already on the

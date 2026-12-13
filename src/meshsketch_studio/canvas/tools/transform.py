@@ -177,11 +177,13 @@ class RotateTool(CanvasTool):
             return
         angle = math.degrees(math.atan2(point.y - self._center.y, point.x - self._center.x))
         delta = angle - self._start_angle
-        # Free rotation by default; Shift snaps to the angle step.
-        if event is not None and self.shift(event):
+        # Free rotation by default; Shift lands the first shape's angle on a
+        # multiple of the step (30 degrees, not 10 + 15).
+        if event is not None and self.shift(event) and self._originals:
             step = float(self.view.settings.get("snap_angle_deg", 15.0))
             if step > 0:
-                delta = round(delta / step) * step
+                base = Shape.from_dict(self._originals[0][1]).rotation
+                delta = round((base + delta) / step) * step - base
         document = self.document
         if document is None:
             return

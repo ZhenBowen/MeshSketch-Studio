@@ -73,7 +73,7 @@ class PropertiesPanel(QDockWidget):
         # canvas (move, resize, rotate); see sync_live_values().
         self._live_shape: Shape | None = None
         self._live_spins: dict[str, QDoubleSpinBox] = {}
-        # Which sections the user has open or closed, by title.  The panel is
+        # Which sections the user has open or closed, by translation key.  The panel is
         # rebuilt on every edit, so this is what keeps a section from closing
         # itself when a control inside it is used.
         self._section_state: dict[str, bool] = {}
@@ -131,7 +131,7 @@ class PropertiesPanel(QDockWidget):
         hint.setProperty("hint", True)
         outer.addWidget(hint)
 
-        settings = self._section(parent, outer, self.tr("property.section.geometry"))
+        settings = self._section(parent, outer, "property.section.geometry")
         self._text_row(settings, self.tr("property.highlight_name"), shown,
                        lambda text: self._rename(group, text, "Rename highlight group"))
         self._colour_row(settings, self.tr("property.highlight_colour"),
@@ -142,7 +142,7 @@ class PropertiesPanel(QDockWidget):
                         lambda v: self._apply("Toggle highlight group",
                                               lambda: setattr(group, "visible", v)))
 
-        members = self._section(parent, outer, self.tr("property.highlight_members"))
+        members = self._section(parent, outer, "property.highlight_members")
         members.addRow(self.tr("property.highlight_count"),
                        QLabel(str(len(group.refs)), parent))
         if not group.refs:
@@ -196,8 +196,12 @@ class PropertiesPanel(QDockWidget):
         self._updating = True
         try:
             for key, spin in self._live_spins.items():
-                if key in values:
-                    spin.setValue(float(values[key]))
+                if key not in values:
+                    continue
+                editor = spin.lineEdit()
+                if editor is not None and editor.isModified():
+                    continue    # the user is typing here; do not overwrite it
+                spin.setValue(float(values[key]))
         finally:
             self._updating = False
 
@@ -290,13 +294,15 @@ class PropertiesPanel(QDockWidget):
             hint.setProperty("hint", True)
             outer.addWidget(hint)
 
-    def _section(self, parent: QWidget, outer: QVBoxLayout, title: str) -> QFormLayout:
+    def _section(self, parent: QWidget, outer: QVBoxLayout, key: str) -> QFormLayout:
         """A collapsible group; returns the form layout to add rows to.
 
         Sections start open and keep the state the user leaves them in, across
-        the rebuild that follows every edit.
+        the rebuild that follows every edit.  The state is kept under the
+        translation key, so it also survives a change of language.
         """
-        expanded = self._section_state.get(title, True)
+        title = self.tr(key)
+        expanded = self._section_state.get(key, True)
         toggle = QToolButton(parent)
         toggle.setText(title)
         toggle.setCheckable(True)
@@ -308,7 +314,7 @@ class PropertiesPanel(QDockWidget):
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
 
         def on_toggle(checked: bool) -> None:
-            self._section_state[title] = checked
+            self._section_state[key] = checked
             body.setVisible(checked)
             toggle.setArrowType(Qt.ArrowType.DownArrow if checked else Qt.ArrowType.RightArrow)
 
@@ -399,7 +405,7 @@ class PropertiesPanel(QDockWidget):
     def _build_mesh(self, parent: QWidget, outer: QVBoxLayout, mesh: Mesh) -> None:
         self._header(parent, outer, f"{self.tr('panel.mesh')} · {display_name(self.tr, mesh.name)}")
 
-        geometry = self._section(parent, outer, self.tr("property.section.geometry"))
+        geometry = self._section(parent, outer, "property.section.geometry")
         self._text_row(geometry, self.tr("property.name"), display_name(self.tr, mesh.name),
                        lambda text: self._rename(mesh, text, "Rename"))
         self._int_row(geometry, self.tr("property.nx"), mesh.nx, 1, 1000,
@@ -433,7 +439,7 @@ class PropertiesPanel(QDockWidget):
         geometry.addRow(plate)
 
         style = mesh.style
-        lines = self._section(parent, outer, self.tr("property.section.lines"))
+        lines = self._section(parent, outer, "property.section.lines")
         self._colour_row(lines, self.tr("property.line_color"),
                          lambda: style.line_color,
                          lambda c: self._apply("Mesh style", lambda: setattr(style, "line_color", c)))
@@ -445,14 +451,14 @@ class PropertiesPanel(QDockWidget):
         self._number_row(lines, self.tr("property.line_opacity"), style.line_opacity, 0.0, 1.0, 2, 0.05,
                          lambda v: self._apply("Mesh style", lambda: setattr(style, "line_opacity", v)))
 
-        outline = self._section(parent, outer, self.tr("property.section.outline"))
+        outline = self._section(parent, outer, "property.section.outline")
         self._colour_row(outline, self.tr("property.outer_color"),
                          lambda: style.outer_color,
                          lambda c: self._apply("Mesh style", lambda: setattr(style, "outer_color", c)))
         self._number_row(outline, self.tr("property.outer_width"), style.outer_width, 0.0, 20.0, 3, 0.05,
                          lambda v: self._apply("Mesh style", lambda: setattr(style, "outer_width", v)))
 
-        fill = self._section(parent, outer, self.tr("property.section.fill"))
+        fill = self._section(parent, outer, "property.section.fill")
         self._check_row(fill, self.tr("property.fill_enabled"), style.fill_enabled,
                         lambda v: self._apply("Mesh style", lambda: setattr(style, "fill_enabled", v)))
         self._colour_row(fill, self.tr("property.fill_color"),
@@ -461,7 +467,7 @@ class PropertiesPanel(QDockWidget):
         self._number_row(fill, self.tr("property.fill_opacity"), style.fill_opacity, 0.0, 1.0, 2, 0.05,
                          lambda v: self._apply("Mesh style", lambda: setattr(style, "fill_opacity", v)))
 
-        nodes = self._section(parent, outer, self.tr("property.section.nodes"))
+        nodes = self._section(parent, outer, "property.section.nodes")
         self._check_row(nodes, self.tr("property.node_visible"), style.node_visible,
                         lambda v: self._apply("Mesh style", lambda: setattr(style, "node_visible", v)))
         self._colour_row(nodes, self.tr("property.node_color"),
@@ -473,7 +479,7 @@ class PropertiesPanel(QDockWidget):
                          self._style_options(NODE_SHAPES, "style.node"), style.node_shape,
                          lambda v: self._apply("Mesh style", lambda: setattr(style, "node_shape", v)))
 
-        numbers = self._section(parent, outer, self.tr("property.section.numbering"))
+        numbers = self._section(parent, outer, "property.section.numbering")
         self._check_row(numbers, self.tr("property.node_numbers"), style.show_node_numbers,
                         lambda v: self._apply("Mesh style", lambda: setattr(style, "show_node_numbers", v)))
         self._check_row(numbers, self.tr("property.cell_numbers"), style.show_cell_numbers,
@@ -486,7 +492,7 @@ class PropertiesPanel(QDockWidget):
                          1.0, 40.0, 1, 0.5,
                          lambda v: self._apply("Mesh style", lambda: setattr(style, "number_font_size", v)))
 
-        refine = self._section(parent, outer, self.tr("property.refine"))
+        refine = self._section(parent, outer, "property.refine")
         row = QWidget(parent)
         row_layout = QHBoxLayout(row)
         row_layout.setContentsMargins(0, 0, 0, 0)
@@ -499,7 +505,7 @@ class PropertiesPanel(QDockWidget):
         row_layout.addWidget(reset)
         refine.addRow(row)
 
-        overview = self._section(parent, outer, self.tr("property.section.overview"))
+        overview = self._section(parent, outer, "property.section.overview")
         overview.addRow(QLabel(self.tr("property.counts", cells=mesh.cell_count,
                                        nodes=mesh.node_count, edges=mesh.edge_count), parent))
         overview.addRow(QLabel(f"W × H = {mesh.width:.3f} × {mesh.height:.3f} mm", parent))
@@ -519,7 +525,7 @@ class PropertiesPanel(QDockWidget):
                             mesh: Mesh, ref: Ref) -> None:
         """Read-only description of one node / edge / cell."""
         self._header(parent, outer, self.tr("panel.element"), display_name(self.tr, mesh.name))
-        form = self._section(parent, outer, self.tr("property.section.element"))
+        form = self._section(parent, outer, "property.section.element")
         if ref.kind == "node":
             point = mesh.node_world(ref.i, ref.j)
             form.addRow(self.tr("property.index"), QLabel(f"({ref.i}, {ref.j})", parent))
@@ -545,7 +551,7 @@ class PropertiesPanel(QDockWidget):
     def _build_shape(self, parent: QWidget, outer: QVBoxLayout, shape: Shape) -> None:
         self._header(parent, outer, f"{self.tr('panel.shape')} · {self.tr(f'shape.{shape.type}')}")
 
-        geometry = self._section(parent, outer, self.tr("property.section.geometry"))
+        geometry = self._section(parent, outer, "property.section.geometry")
         self._text_row(geometry, self.tr("property.name"), display_name(self.tr, shape.name),
                        lambda text: self._rename(shape, text, "Rename"))
         live: dict[str, QDoubleSpinBox] = {}
@@ -578,7 +584,7 @@ class PropertiesPanel(QDockWidget):
             )
 
         style = shape.style
-        stroke = self._section(parent, outer, self.tr("property.section.stroke"))
+        stroke = self._section(parent, outer, "property.section.stroke")
         self._check_row(stroke, self.tr("property.stroke_enabled"), style.stroke_enabled,
                         lambda v: self._apply("Stroke", lambda: setattr(style, "stroke_enabled", v)))
         self._colour_row(stroke, self.tr("property.stroke"),
@@ -592,7 +598,7 @@ class PropertiesPanel(QDockWidget):
         self._number_row(stroke, self.tr("property.stroke_opacity"), style.stroke_opacity, 0.0, 1.0, 2, 0.05,
                          lambda v: self._apply("Stroke", lambda: setattr(style, "stroke_opacity", v)))
 
-        fill = self._section(parent, outer, self.tr("property.section.fill"))
+        fill = self._section(parent, outer, "property.section.fill")
         self._check_row(fill, self.tr("property.fill_enabled"), style.fill_enabled,
                         lambda v: self._apply("Fill", lambda: setattr(style, "fill_enabled", v)))
         self._colour_row(fill, self.tr("property.fill"),
@@ -602,10 +608,10 @@ class PropertiesPanel(QDockWidget):
                          lambda v: self._apply("Fill", lambda: setattr(style, "fill_opacity", v)))
 
         if self._layout is not None:
-            layers = self._section(parent, outer, self.tr("property.layer"))
+            layers = self._section(parent, outer, "property.layer")
             self._choice_row(
                 layers, self.tr("property.layer"),
-                [(layer.name, layer.id)
+                [(display_name(self.tr, layer.name), layer.id)
                  for layer in sorted(self._layout.layers, key=lambda item: item.order)],
                 shape.layer_id,
                 lambda layer_id: self._apply("Change layer",
@@ -620,7 +626,7 @@ class PropertiesPanel(QDockWidget):
         layout = self._layout
         self._header(parent, outer,
                      f"{self.tr('panel.annotation')} · {self.tr(f'annotation.kind.{annotation.kind}')}")
-        form = self._section(parent, outer, self.tr("property.section.geometry"))
+        form = self._section(parent, outer, "property.section.geometry")
         self._text_row(form, self.tr("property.text"), annotation.text,
                        lambda text: self._apply("Text", lambda: setattr(annotation, "text", text)))
         if layout is not None:
@@ -632,7 +638,7 @@ class PropertiesPanel(QDockWidget):
                                                    lambda: layout.move_annotation(annotation, Vec2(annotation.pos.x, v))))
         if annotation.attach is not None and layout is not None:
             target = layout.shape(annotation.attach.shape_id) or layout.mesh(annotation.attach.mesh_id)
-            name = target.name if target is not None else "?"
+            name = display_name(self.tr, target.name) if target is not None else "?"
             row = QWidget(parent)
             row_layout = QHBoxLayout(row)
             row_layout.setContentsMargins(0, 0, 0, 0)

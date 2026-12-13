@@ -272,7 +272,10 @@ class MainWindow(ActionsMixin, DocumentMixin, EditMixin, HighlightMixin,
         if self.project is None:
             return f"MeshSketch Studio {__version__}"
         marker = " *" if self.view.is_dirty() else ""
-        return f"{display_name(self.tr, self.project.name)}{marker} — MeshSketch Studio"
+        # Once saved, the project's name is the file name the user chose.
+        name = (self.project.name if self.current_path is not None
+                else display_name(self.tr, self.project.name))
+        return f"{name}{marker} — MeshSketch Studio"
     def _update_objects_label(self) -> None:
         layout = self.view.document
         if layout is None:

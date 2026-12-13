@@ -9,6 +9,8 @@ node.
 
 from __future__ import annotations
 
+from ...services.naming import display_name
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QMouseEvent
 
@@ -33,7 +35,7 @@ class HighlightTool(CanvasTool):
 
     def status_text(self) -> str:
         group = self._group()
-        name = group.name if group is not None else "?"
+        name = display_name(self.view.tr, group.name) if group is not None else "?"
         return self.view.tr("status.highlight_mode", name=name)
 
     def _target(self, point: Vec2):

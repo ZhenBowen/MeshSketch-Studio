@@ -82,3 +82,20 @@ def test_cancelling_remembers_nothing(tmp_path, qtbot, monkeypatch) -> None:
 def test_pick_color_without_settings_still_works(qtbot, monkeypatch) -> None:
     monkeypatch.setattr(ColorDialog, "exec", lambda dialog: QDialog.DialogCode.Accepted)
     assert pick_color(Translator("zh"), "#FF7700", None) == "#FF7700"
+
+
+def test_more_colours_uses_the_system_picker_and_is_remembered(tmp_path, qtbot, monkeypatch) -> None:
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QColorDialog
+
+    monkeypatch.setattr(QColorDialog, "getColor", lambda *args, **kwargs: QColor("#123456"))
+    settings = Settings(tmp_path / "settings.json")
+
+    def accept(dialog: ColorDialog) -> int:
+        dialog._more_colours()
+        dialog.accept()
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ColorDialog, "exec", accept)
+    assert pick_color(Translator("zh"), "#000000", settings) == "#123456"
+    assert recent_colours(settings) == ["#123456"]

@@ -50,18 +50,22 @@ DEFAULT_LAYER_NAMES = {
 _TOKEN_RE = re.compile(
     r"^(?P<base>[A-Za-z]+)(?P<num> \d+)?(?P<copy> copy)?(?P<copy_num> \d+)?$"
 )
-# Names written in a language rather than as a token.
+# Names written in a language rather than as a token: (pattern, key).
 _LOCALIZED_RE = (
-    re.compile(r"^(?:高亮组|Highlight group)(?P<num> \d+(?: \d+)*)?$"),
-    re.compile(r"^(?:图层|Layer)(?P<num> \d+(?: \d+)*)?$"),
-    re.compile(r"^(?:组|Group)$"),
+    (re.compile(r"^(?:高亮组|Highlight group)(?P<num> \d+(?: \d+)*)?$"), "name.highlight"),
+    # "高亮 1": the name "highlight the selection" used to give a group
+    (re.compile(r"^高亮(?P<num> \d+(?: \d+)*)$"), "name.highlight"),
+    (re.compile(r"^(?:图层|Layer)(?P<num> \d+(?: \d+)*)?$"), "layer.default_name"),
+    (re.compile(r"^(?:组|Group)$"), "group.default_name"),
 )
 # A group owned by a shape: the older form with a colon (which the name
 # sanitiser turns into an underscore) and the form written today.
+# The colon of the older form is turned into an underscore by the name
+# sanitiser: "高亮组_Rect", "Highlight group_Rect".
 _OWNED_RE = re.compile(
-    r"^(?:高亮：|高亮_|高亮 - |Highlight：|Highlight: |Highlight_ |Highlight - )(?P<target>.+)$"
+    r"^(?:高亮：|高亮组_|高亮_|高亮 - |Highlight group_|Highlight：|Highlight: |Highlight_ |Highlight - )"
+    r"(?P<target>.+)$"
 )
-_LOCALIZED_KEYS = ("name.highlight", "layer.default_name", "group.default_name")
 
 
 def display_name(tr: Callable[..., str], name: str) -> str:
@@ -80,7 +84,7 @@ def display_name(tr: Callable[..., str], name: str) -> str:
         if token.group("copy"):
             text += tr("name.copy") + (token.group("copy_num") or "")
         return text
-    for pattern, key in zip(_LOCALIZED_RE, _LOCALIZED_KEYS):
+    for pattern, key in _LOCALIZED_RE:
         localized = pattern.match(name)
         if localized:
             return tr(key) + (localized.groupdict().get("num") or "")
