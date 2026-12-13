@@ -908,10 +908,11 @@ def test_tree_draws_a_guide_line_for_each_level(qtbot) -> None:
     guided = GuidedTree()
     qtbot.addWidget(guided)
     build(guided)
-    # "first" has a following sibling, so the two rows below it carry a guide;
-    # the subtree of "second" does not.
+    # Every row carries one guide per ancestor: the root's column on all six
+    # rows below it, and each parent's column on the two rows below that
+    # parent.  1 + 2 + 2 + 1 + 2 + 2 = 10 rows of line.
     row_height = guided.visualItemRect(guided.topLevelItem(0)).height()
-    assert guide_pixels(guided) == 2 * row_height
+    assert guide_pixels(guided) == 10 * row_height
 
     plain = QTreeWidget()
     qtbot.addWidget(plain)

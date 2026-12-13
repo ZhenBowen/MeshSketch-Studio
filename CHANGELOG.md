@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Fixes from the 2026-12-14 review (project tree)
+
+- **A new mesh appeared level with its category.** Meshes and manual highlight
+  groups were added to the layout node instead of to 网格 / 高亮组. Every object
+  now hangs under its own category.
+- **Indentation** is 24 px instead of 18 px.
+- **Guide lines** now run under every parent's arrow, down the whole subtree
+  it opens. Before, a line was drawn only when the parent had a following
+  sibling, and never under the layout node.
+- **Nothing collapses on its own**: all categories start open, and a node
+  closes only when its arrow is clicked.
+
+### Tests
+
+- 214 passing (was 213): every object is one level below its category, and
+  the indentation and guide lines are measured.
+
 ### Review pass on the fixes above (2026-12-13)
 
 - **The popup is reproduced and gone.** On the real Windows platform, letting

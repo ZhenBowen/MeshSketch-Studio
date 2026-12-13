@@ -38,20 +38,20 @@ KIND_CATEGORY = "category"
 KIND_REF = "ref"
 KIND_HIGHLIGHT = "highlight"
 
-# Categories that start expanded; the rest start collapsed.
-EXPANDED_CATEGORIES = ("meshes", "components", "highlights")
+# Nothing collapses on its own: every category starts open, and a node only
+# closes when the user clicks its arrow.
 
 
 class GuidedTree(QTreeWidget):
-    """A tree that draws a vertical guide line for every nesting level.
+    """A tree that draws a vertical guide line under every parent's arrow.
 
     The stock widget draws only the expand arrows, which leaves it hard to see
-    which nodes belong together in a deep tree.  One thin line is drawn per
-    ancestor level, at the column where that ancestor's own arrow sits, for as
-    long as the ancestor has a following sibling.
+    which nodes belong together.  Each row gets one thin line per ancestor, in
+    the column of that ancestor's own arrow, so the line starts directly below
+    the arrow and runs down the whole subtree it opens.
     """
 
-    GUIDE_COLOR = "#C9D3DF"
+    GUIDE_COLOR = "#B8C4D2"
 
     def drawBranches(self, painter, rect, index) -> None:  # noqa: N802 - Qt naming
         super().drawBranches(painter, rect, index)
@@ -72,15 +72,9 @@ class GuidedTree(QTreeWidget):
         pen = QPen(QColor(self.GUIDE_COLOR))
         pen.setWidth(1)
         painter.setPen(pen)
-        for level in range(depth - 1, 0, -1):
-            ancestor = index
-            for _ in range(depth - level):
-                ancestor = ancestor.parent()
-            if not ancestor.sibling(ancestor.row() + 1, 0).isValid():
-                continue        # the guide stops at this ancestor's last child
-            # The centre of the ancestor's own branch cell.  Level 0 (the
-            # top-level rows) is left out: its cell lies outside the viewport
-            # and a line on the very edge would only read as a second border.
+        for level in range(depth):
+            # A row at depth d has its own arrow in column d * indent; the
+            # ancestors' arrows are in the columns to the left of it.
             line_x = rect.left() + (level + 0.5) * indent
             painter.drawLine(QPointF(line_x, rect.top()), QPointF(line_x, rect.bottom()))
         painter.restore()
@@ -143,7 +137,7 @@ class ProjectPanel(QDockWidget):
         self.tree = GuidedTree(container)
         self.tree.setHeaderHidden(True)
         self.tree.setUniformRowHeights(True)
-        self.tree.setIndentation(18)
+        self.tree.setIndentation(24)
         self.tree.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._context_menu)
@@ -178,14 +172,14 @@ class ProjectPanel(QDockWidget):
                 font.setBold(True)
                 root.setFont(0, font)
 
-            self._add_category(root, "meshes", self.tr("panel.meshes"), len(layout.meshes), True)
+            meshes = self._add_category(root, "meshes", self.tr("panel.meshes"), len(layout.meshes))
             for mesh in layout.meshes:
-                item = self._leaf(root, mesh.name, KIND_REF, Ref.mesh(mesh.id))
+                item = self._leaf(meshes, mesh.name, KIND_REF, Ref.mesh(mesh.id))
                 if not mesh.visible:
                     item.setForeground(0, Qt.GlobalColor.gray)
 
             components = self._add_category(
-                root, "components", self.tr("panel.components"), len(layout.shapes), True
+                root, "components", self.tr("panel.components"), len(layout.shapes)
             )
             for shape in layout.shapes:
                 item = self._leaf(components, shape.name, KIND_REF, Ref.shape(shape.id))
@@ -196,22 +190,24 @@ class ProjectPanel(QDockWidget):
                         self._highlight_leaf(item, group)
 
             manual = [g for g in layout.highlights if g.kind != "shape"]
-            self._add_category(root, "highlights", self.tr("panel.highlight_groups"), len(manual), True)
+            highlights = self._add_category(
+                root, "highlights", self.tr("panel.highlight_groups"), len(manual)
+            )
             for group in manual:
-                self._highlight_leaf(root, group)
+                self._highlight_leaf(highlights, group)
 
-            self._add_category(
+            sets = self._add_category(
                 root, "selection_sets", self.tr("panel.selection_sets"),
-                len(layout.selection_sets), False,
+                len(layout.selection_sets),
             )
             for selection_set in layout.selection_sets:
                 item = QTreeWidgetItem([selection_set.name])
                 item.setData(0, ROLE_KIND, KIND_CATEGORY)
                 item.setData(0, ROLE_ID, selection_set.id)
-                root.child(root.childCount() - 1).addChild(item)
+                sets.addChild(item)
 
             annotations = self._add_category(
-                root, "annotations", self.tr("panel.annotations"), len(layout.annotations), False
+                root, "annotations", self.tr("panel.annotations"), len(layout.annotations)
             )
             for annotation in layout.annotations:
                 self._leaf(annotations, annotation.text or annotation.kind,
@@ -253,12 +249,8 @@ class ProjectPanel(QDockWidget):
 
     @staticmethod
     def _default_expanded(item: QTreeWidgetItem) -> bool:
-        kind = item.data(0, ROLE_KIND)
-        if kind == KIND_LAYOUT:
-            return True
-        if kind == KIND_CATEGORY:
-            return str(item.data(0, ROLE_ID)) in EXPANDED_CATEGORIES
-        return False
+        """New nodes start open; only leaves (which have no arrow) are closed."""
+        return item.data(0, ROLE_KIND) in (KIND_LAYOUT, KIND_CATEGORY)
 
     def _apply_expansion(self, state: dict[str, bool]) -> None:
         """Restore the recorded state; nodes that are new keep their default.
@@ -283,7 +275,7 @@ class ProjectPanel(QDockWidget):
             self._apply_item(child, layout_id, state)
 
     def _add_category(self, root: QTreeWidgetItem, key: str, title: str,
-                      count: int, expanded: bool) -> QTreeWidgetItem:
+                      count: int) -> QTreeWidgetItem:
         item = QTreeWidgetItem([f"{title} ({count})"])
         item.setData(0, ROLE_KIND, KIND_CATEGORY)
         item.setData(0, ROLE_ID, key)

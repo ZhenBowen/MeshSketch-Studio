@@ -487,17 +487,13 @@ def test_flow_l_tree_keeps_its_open_nodes(window) -> None:
         return next(root.child(i) for i in range(root.childCount())
                     if str(root.child(i).data(0, ROLE_ID)) == key)
 
-    # 1. the defaults: the three categories that hold things are open
+    # 1. the default: nothing is collapsed
     assert tree.topLevelItem(0).isExpanded()
-    assert category("meshes").isExpanded()
-    assert category("components").isExpanded()
-    assert category("highlights").isExpanded()
-    assert not category("selection_sets").isExpanded()
-    assert not category("annotations").isExpanded()
+    for key in ("meshes", "components", "highlights", "selection_sets", "annotations"):
+        assert category(key).isExpanded(), key
 
-    # 2. the user closes one, opens another
+    # 2. the user closes one
     category("components").setExpanded(False)
-    category("annotations").setExpanded(True)
 
     # 3. clicking on the canvas rebuilds the tree, and must not undo that
     window._on_highlight_group_selected("")      # back to the select tool
@@ -506,6 +502,7 @@ def test_flow_l_tree_keeps_its_open_nodes(window) -> None:
     assert category("meshes").isExpanded()
     assert not category("components").isExpanded()
     assert category("annotations").isExpanded()
+    assert category("highlights").isExpanded()
 
     # 4. a commit (moving the shape) rebuilds it again
     window.view.begin_edit()
@@ -515,12 +512,63 @@ def test_flow_l_tree_keeps_its_open_nodes(window) -> None:
     assert category("annotations").isExpanded()
     assert category("highlights").isExpanded()
 
-    # 5. a brand-new category node still gets its default
+    # 5. a brand-new layout is open as well
     window._new_layout()
     tree = window.project_panel.tree
     root = tree.topLevelItem(1)
     assert root.isExpanded()
-    assert root.child(0).isExpanded()          # meshes
+    for index in range(root.childCount()):
+        assert root.child(index).isExpanded()
+
+
+# ---------------------------------------------------------------------------
+# Flow L2: every object hangs under its own category, one level deeper
+# ---------------------------------------------------------------------------
+def test_flow_l_objects_hang_under_their_category(window) -> None:
+    from meshsketch_studio.core.document import Annotation, SelectionSet
+    from meshsketch_studio.ui.panels.project_panel import ROLE_ID
+
+    window._new_mesh()
+    layout = window.view.document
+    mesh = layout.meshes[0]
+    shape = draw_rect(window, Vec2(40, 40), Vec2(140, 100))
+    window._on_shape_action("new_highlight", shape.id)       # owned by the shape
+    window._on_category_action("new_highlight", "")           # a manual group
+    window._on_highlight_group_selected("")
+    window.view.begin_edit()
+    layout.selection_sets.append(SelectionSet(name="set", refs=[Ref.cell(mesh.id, 0, 0)]))
+    layout.add_annotation(Annotation(kind="text", text="注"))
+    window.view.commit_edit("Add")
+    window._refresh_all()
+
+    tree = window.project_panel.tree
+    root = tree.topLevelItem(0)
+
+    def category(key: str):
+        return next(root.child(i) for i in range(root.childCount())
+                    if str(root.child(i).data(0, ROLE_ID)) == key)
+
+    def labels(item) -> list[str]:
+        return [item.child(i).text(0) for i in range(item.childCount())]
+
+    # the mesh is a child of 网格, not a sibling of it
+    assert labels(category("meshes")) == [mesh.name]
+    assert labels(category("components")) == [shape.name]
+    assert labels(category("highlights")) == [g.name for g in layout.highlights
+                                              if g.kind != "shape"]
+    assert labels(category("selection_sets")) == ["set"]
+    assert labels(category("annotations")) == ["注"]
+    # the shape-owned group hangs under its shape
+    owned = next(g for g in layout.highlights if g.kind == "shape")
+    assert labels(category("components").child(0)) == [owned.name]
+    # and the indentation really is one level deeper than the category
+    assert tree.visualItemRect(category("meshes").child(0)).left()         - tree.visualItemRect(category("meshes")).left() == tree.indentation()
+
+    # the same after a rebuild (the old items are gone, so ask the tree again)
+    window._refresh_all()
+    root = tree.topLevelItem(0)
+    assert labels(category("meshes")) == [mesh.name]
+    assert labels(category("components")) == [shape.name]
 
 
 # ---------------------------------------------------------------------------
