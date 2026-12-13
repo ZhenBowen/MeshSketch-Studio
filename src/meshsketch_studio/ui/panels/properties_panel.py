@@ -73,6 +73,10 @@ class PropertiesPanel(QDockWidget):
         # canvas (move, resize, rotate); see sync_live_values().
         self._live_shape: Shape | None = None
         self._live_spins: dict[str, QDoubleSpinBox] = {}
+        # Which sections the user has open or closed, by title.  The panel is
+        # rebuilt on every edit, so this is what keeps a section from closing
+        # itself when a control inside it is used.
+        self._section_state: dict[str, bool] = {}
 
     # ------------------------------------------------------------------
     # refresh
@@ -276,15 +280,17 @@ class PropertiesPanel(QDockWidget):
             hint.setProperty("hint", True)
             outer.addWidget(hint)
 
-    def _section(self, parent: QWidget, outer: QVBoxLayout, title: str,
-                 expanded: bool = True) -> QFormLayout:
-        """A collapsible group; returns the form layout to add rows to."""
+    def _section(self, parent: QWidget, outer: QVBoxLayout, title: str) -> QFormLayout:
+        """A collapsible group; returns the form layout to add rows to.
+
+        Sections start open and keep the state the user leaves them in, across
+        the rebuild that follows every edit.
+        """
+        expanded = self._section_state.get(title, True)
         toggle = QToolButton(parent)
         toggle.setText(title)
         toggle.setCheckable(True)
-        toggle.setChecked(expanded)
         toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        toggle.setArrowType(Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow)
         toggle.setStyleSheet("QToolButton { border: none; font-weight: bold; }")
         body = QWidget(parent)
         form = QFormLayout(body)
@@ -292,11 +298,12 @@ class PropertiesPanel(QDockWidget):
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
 
         def on_toggle(checked: bool) -> None:
+            self._section_state[title] = checked
             body.setVisible(checked)
             toggle.setArrowType(Qt.ArrowType.DownArrow if checked else Qt.ArrowType.RightArrow)
 
         toggle.toggled.connect(on_toggle)
-        body.setVisible(expanded)
+        toggle.setChecked(expanded)        # also applies the state to the body
         outer.addWidget(toggle)
         outer.addWidget(body)
         return form
@@ -419,14 +426,14 @@ class PropertiesPanel(QDockWidget):
         self._number_row(lines, self.tr("property.line_opacity"), style.line_opacity, 0.0, 1.0, 2, 0.05,
                          lambda v: self._apply("Mesh style", lambda: setattr(style, "line_opacity", v)))
 
-        outline = self._section(parent, outer, self.tr("property.section.outline"), expanded=False)
+        outline = self._section(parent, outer, self.tr("property.section.outline"))
         self._colour_row(outline, self.tr("property.outer_color"),
                          lambda: style.outer_color,
                          lambda c: self._apply("Mesh style", lambda: setattr(style, "outer_color", c)))
         self._number_row(outline, self.tr("property.outer_width"), style.outer_width, 0.0, 20.0, 3, 0.05,
                          lambda v: self._apply("Mesh style", lambda: setattr(style, "outer_width", v)))
 
-        fill = self._section(parent, outer, self.tr("property.section.fill"), expanded=False)
+        fill = self._section(parent, outer, self.tr("property.section.fill"))
         self._check_row(fill, self.tr("property.fill_enabled"), style.fill_enabled,
                         lambda v: self._apply("Mesh style", lambda: setattr(style, "fill_enabled", v)))
         self._colour_row(fill, self.tr("property.fill_color"),
@@ -435,7 +442,7 @@ class PropertiesPanel(QDockWidget):
         self._number_row(fill, self.tr("property.fill_opacity"), style.fill_opacity, 0.0, 1.0, 2, 0.05,
                          lambda v: self._apply("Mesh style", lambda: setattr(style, "fill_opacity", v)))
 
-        nodes = self._section(parent, outer, self.tr("property.section.nodes"), expanded=False)
+        nodes = self._section(parent, outer, self.tr("property.section.nodes"))
         self._check_row(nodes, self.tr("property.node_visible"), style.node_visible,
                         lambda v: self._apply("Mesh style", lambda: setattr(style, "node_visible", v)))
         self._colour_row(nodes, self.tr("property.node_color"),
@@ -447,7 +454,7 @@ class PropertiesPanel(QDockWidget):
                          self._style_options(NODE_SHAPES, "style.node"), style.node_shape,
                          lambda v: self._apply("Mesh style", lambda: setattr(style, "node_shape", v)))
 
-        numbers = self._section(parent, outer, self.tr("property.section.numbering"), expanded=False)
+        numbers = self._section(parent, outer, self.tr("property.section.numbering"))
         self._check_row(numbers, self.tr("property.node_numbers"), style.show_node_numbers,
                         lambda v: self._apply("Mesh style", lambda: setattr(style, "show_node_numbers", v)))
         self._check_row(numbers, self.tr("property.cell_numbers"), style.show_cell_numbers,
@@ -460,7 +467,7 @@ class PropertiesPanel(QDockWidget):
                          1.0, 40.0, 1, 0.5,
                          lambda v: self._apply("Mesh style", lambda: setattr(style, "number_font_size", v)))
 
-        refine = self._section(parent, outer, self.tr("property.refine"), expanded=False)
+        refine = self._section(parent, outer, self.tr("property.refine"))
         row = QWidget(parent)
         row_layout = QHBoxLayout(row)
         row_layout.setContentsMargins(0, 0, 0, 0)
@@ -576,7 +583,7 @@ class PropertiesPanel(QDockWidget):
                          lambda v: self._apply("Fill", lambda: setattr(style, "fill_opacity", v)))
 
         if self._layout is not None:
-            layers = self._section(parent, outer, self.tr("property.layer"), expanded=False)
+            layers = self._section(parent, outer, self.tr("property.layer"))
             self._choice_row(
                 layers, self.tr("property.layer"),
                 [(layer.name, layer.id)

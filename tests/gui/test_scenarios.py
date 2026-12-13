@@ -1168,3 +1168,57 @@ def test_flow_w_recent_colours_are_shared(window, monkeypatch) -> None:
     assert "#4DBBD5" in opened[-1]._recent_buttons
     assert group.color == "#E64B35"
     assert window.settings.get("colors.recent") == ["#E64B35", "#4DBBD5"]
+
+
+# ---------------------------------------------------------------------------
+# Flow X: a section stays as the user left it when a control inside it is used
+# ---------------------------------------------------------------------------
+def test_flow_x_sections_stay_as_the_user_left_them(window) -> None:
+    from PySide6.QtWidgets import QFormLayout, QToolButton
+
+    window._new_mesh()
+    panel = window.properties_panel
+    mesh = window.view.document.meshes[0]
+
+    def sections() -> dict[str, bool]:
+        return {b.text(): b.isChecked()
+                for b in panel._content.findChildren(QToolButton) if b.isCheckable()}
+
+    def field(label_text: str):
+        """The control that sits in the row labelled *label_text*."""
+        for form in panel._content.findChildren(QFormLayout):
+            for row in range(form.rowCount()):
+                label = form.itemAt(row, QFormLayout.ItemRole.LabelRole)
+                widget = label.widget() if label is not None else None
+                if widget is not None and widget.text() == label_text:
+                    return form.itemAt(row, QFormLayout.ItemRole.FieldRole).widget()
+        raise AssertionError(f"no row labelled {label_text!r}")
+
+    # 1. nothing starts collapsed
+    titles = sections()
+    assert len(titles) >= 5
+    assert all(titles.values()), titles
+
+    # 2. ticking a box inside 填充 rebuilds the panel; the section stays open
+    field(window.tr("property.fill_enabled")).setChecked(True)
+    assert mesh.style.fill_enabled is True
+    titles = sections()
+    assert titles[window.tr("property.section.fill")] is True
+    assert all(titles.values()), titles
+
+    # 3. the user closes one section; a later edit must not open it again
+    closed = window.tr("property.section.nodes")
+    next(b for b in panel._content.findChildren(QToolButton) if b.text() == closed).setChecked(False)
+    window.view.begin_edit()
+    mesh.style.line_width = 0.2
+    window.view.commit_edit("Mesh style")
+    titles = sections()
+    assert titles[closed] is False
+    assert titles[window.tr("property.section.fill")] is True
+
+    # 4. opening it again also sticks
+    next(b for b in panel._content.findChildren(QToolButton) if b.text() == closed).setChecked(True)
+    window.view.begin_edit()
+    mesh.style.line_width = 0.3
+    window.view.commit_edit("Mesh style")
+    assert sections()[closed] is True

@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Fixes from the 2026-12-14 review (properties panel)
+
+- **A section no longer closes itself.** Ticking a box inside 填充 (or any
+  other section) rebuilt the whole panel, and the section came back collapsed.
+  Sections now remember whether the user left them open or closed, and they
+  all start open.
+
+### Tests
+
+- 233 passing (was 232): sections start open, stay open when a control inside
+  them is used, and stay closed or open as the user leaves them.
+
 ### Fixes from the 2026-12-14 review (colours and defaults)
 
 - **New colour dialog** wherever a colour is chosen (properties panel, style
