@@ -27,6 +27,7 @@ from ..core.document import Annotation, Layout, Ref
 from ..core.entities import Shape, ShapeType
 from ..core.mathutil import Vec2, bbox, distance
 from ..core.mesh import Mesh
+from .handles import handle_points, rotate_button_center, rotate_button_radius, selection_box
 
 
 def qcolor(value: str, alpha: float = 1.0) -> QColor:
@@ -643,24 +644,14 @@ class DocumentRenderer:
                     painter.drawEllipse(qpoint(point), dot_radius, dot_radius)
         painter.restore()
 
-    def selection_handles(self, shape: Shape) -> list[tuple[str, Vec2]]:
-        box = shape.bounding_box()
-        x0, y0, x1, y1 = box
-        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-        return [
-            ("tl", Vec2(x0, y1)), ("tc", Vec2(cx, y1)), ("tr", Vec2(x1, y1)),
-            ("ml", Vec2(x0, cy)), ("mr", Vec2(x1, cy)),
-            ("bl", Vec2(x0, y0)), ("bc", Vec2(cx, y0)), ("br", Vec2(x1, y0)),
-        ]
-
-    def rotate_handle(self, shape: Shape) -> Vec2:
-        box = shape.bounding_box()
-        return Vec2((box[0] + box[2]) / 2, box[3] + 8.0 / self.state.scale)
-
     def _draw_selection(self, painter: QPainter, world_rect: QRectF, draw_handles: bool) -> None:
         refs = list(self.state.selection)
-        if refs:
-            self._draw_overlay(painter, refs, self.state.selection_color, 0.18, 1.8)
+        # A selected shape is shown selected by the frame around it alone: the
+        # shape itself is left exactly as it is.  Grid elements and
+        # annotations have no frame of their own, so they keep their mark.
+        marked = [ref for ref in refs if ref.kind != "shape"]
+        if marked:
+            self._draw_overlay(painter, marked, self.state.selection_color, 0.18, 1.8)
         if self.state.hover and self.state.hover not in self.state.selection:
             self._draw_overlay(painter, [self.state.hover], self.state.hover_color, 0.18, 1.8)
         if not draw_handles or not refs:
@@ -675,9 +666,13 @@ class DocumentRenderer:
                 mesh = self.layout.mesh(ref.mesh_id)
                 if mesh:
                     self._draw_mesh_outline(painter, mesh)
-        for shape in shapes:
-            self._draw_shape_box(painter, shape)
-            if self.state.show_anchors:
+        if not shapes:
+            return
+        # One frame around all selected shapes, at the same place the tools
+        # hit-test its handles.
+        self._draw_selection_frame(painter, selection_box(shapes))
+        if self.state.show_anchors:
+            for shape in shapes:
                 self._draw_anchor_marker(painter, shape)
         if len(shapes) == 1 and not self.state.export_mode:
             self._draw_vertex_labels(painter, shapes[0])
@@ -712,10 +707,11 @@ class DocumentRenderer:
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPolygon(polygon_q(mesh.corners_world()))
 
-    def _draw_shape_box(self, painter: QPainter, shape: Shape) -> None:
+    def _draw_selection_frame(self, painter: QPainter, box) -> None:
+        """The dashed frame with its eight handles and the rotate button."""
         scale = self.state.scale
-        box = shape.bounding_box()
-        pen = QPen(qcolor(self.state.selection_color, 0.9))
+        colour = qcolor(self.state.selection_color)
+        pen = QPen(colour, 0.9)
         pen.setWidthF(max(1.2 / scale, 0.06))
         pen.setStyle(Qt.PenStyle.DashLine)
         painter.setPen(pen)
@@ -725,19 +721,49 @@ class DocumentRenderer:
             return
         handle_size = 7.0 / scale
         painter.setPen(QPen(qcolor("#FFFFFF"), max(1.0 / scale, 0.05)))
-        painter.setBrush(qcolor(self.state.selection_color))
-        for _key, point in self.selection_handles(shape):
+        painter.setBrush(colour)
+        for _key, point in handle_points(box).items():
             painter.drawRect(
                 QRectF(point.x - handle_size / 2, point.y - handle_size / 2, handle_size, handle_size)
             )
-        rotate = self.rotate_handle(shape)
+        self._draw_rotate_button(painter, box)
+
+    def _draw_rotate_button(self, painter: QPainter, box) -> None:
+        """A round button above the frame; dragging it rotates the selection."""
+        scale = self.state.scale
+        colour = qcolor(self.state.selection_color)
+        centre = rotate_button_center(box, scale)
+        radius = rotate_button_radius(scale)
+        # stem from the frame up to the button
+        painter.setPen(QPen(colour, max(1.2 / scale, 0.06)))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawLine(QPointF(centre.x, box[3]), QPointF(centre.x, centre.y - radius))
         painter.setBrush(qcolor("#FFFFFF"))
-        painter.setPen(QPen(qcolor(self.state.selection_color), max(1.2 / scale, 0.06)))
-        painter.drawEllipse(qpoint(rotate), handle_size * 0.6, handle_size * 0.6)
-        painter.drawLine(
-            QPointF((box[0] + box[2]) / 2, box[3]),
-            QPointF(rotate.x, rotate.y),
-        )
+        painter.drawEllipse(qpoint(centre), radius, radius)
+        # the icon: three quarters of a circle with an arrow head on its end
+        icon = radius * 0.5
+        start, span = 60.0, 270.0
+        rect = QRectF(centre.x - icon, centre.y - icon, 2 * icon, 2 * icon)
+        path = QPainterPath()
+        path.arcMoveTo(rect, start)
+        path.arcTo(rect, start, span)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(path)
+        # Qt measures arc angles counter-clockwise from 3 o'clock, so the
+        # point at an angle is (cx + r cos, cy - r sin) in painter coordinates.
+        end = math.radians(start + span)
+        tip = Vec2(centre.x + icon * math.cos(end), centre.y - icon * math.sin(end))
+        direction = Vec2(-math.sin(end), -math.cos(end))
+        normal = Vec2(direction.y, -direction.x)
+        head = radius * 0.36
+        base = tip - direction * head
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(colour)
+        painter.drawPolygon(polygon_q([
+            tip + direction * head * 0.4,
+            base + normal * head * 0.6,
+            base - normal * head * 0.6,
+        ]))
 
     def _draw_anchor_marker(self, painter: QPainter, shape: Shape) -> None:
         scale = self.state.scale

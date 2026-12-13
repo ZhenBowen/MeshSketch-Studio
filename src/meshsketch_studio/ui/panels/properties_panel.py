@@ -66,6 +66,10 @@ class PropertiesPanel(QDockWidget):
         self.scroll.setWidget(self._host)
         self.setWidget(self.scroll)
         self._content: QWidget | None = None
+        # The shape currently shown and the fields that follow a drag on the
+        # canvas (move, resize, rotate); see sync_live_values().
+        self._live_shape: Shape | None = None
+        self._live_spins: dict[str, QDoubleSpinBox] = {}
 
     # ------------------------------------------------------------------
     # refresh
@@ -75,6 +79,8 @@ class PropertiesPanel(QDockWidget):
         self._layout = layout
         selection = selection if selection is not None else self.view.selection
         self._updating = True
+        self._live_shape = None
+        self._live_spins = {}
         old = self._content
         if old is not None:
             # Hide the old content and let Qt delete it later.  It must stay a
@@ -164,6 +170,29 @@ class PropertiesPanel(QDockWidget):
                 self._build_mesh_element(content, outer, mesh, ref)
                 return
         outer.addWidget(QLabel(self.tr("panel.no_selection"), content))
+
+    def sync_live_values(self) -> None:
+        """Follow a drag on the canvas without rebuilding the panel.
+
+        The canvas raises ``liveEdit`` on every mouse move while a shape is
+        being moved, resized or rotated.  The fields are set with the update
+        guard up, so setting them does not start an edit of its own; the drag
+        is committed by the tool when the mouse is released.
+        """
+        shape = self._live_shape
+        if shape is None or not self._live_spins:
+            return
+        values = {"x": shape.pos.x, "y": shape.pos.y, "rotation": shape.rotation}
+        if "width" in self._live_spins:
+            values["width"] = shape.width
+            values["height"] = shape.height
+        self._updating = True
+        try:
+            for key, spin in self._live_spins.items():
+                if key in values:
+                    spin.setValue(float(values[key]))
+        finally:
+            self._updating = False
 
     def retranslate(self, tr) -> None:
         self.tr = tr
@@ -489,18 +518,26 @@ class PropertiesPanel(QDockWidget):
         geometry = self._section(parent, outer, self.tr("property.section.geometry"))
         self._text_row(geometry, self.tr("property.name"), shape.name,
                        lambda text: self._apply("Rename", lambda: setattr(shape, "name", text or shape.name)))
-        self._number_row(geometry, self.tr("property.x"), shape.pos.x, -1e9, 1e9, 3, 1.0,
-                         lambda v: self._apply("Move shape", lambda: shape.move_to(Vec2(v, shape.pos.y))))
-        self._number_row(geometry, self.tr("property.y"), shape.pos.y, -1e9, 1e9, 3, 1.0,
-                         lambda v: self._apply("Move shape", lambda: shape.move_to(Vec2(shape.pos.x, v))))
+        live: dict[str, QDoubleSpinBox] = {}
+        live["x"] = self._number_row(
+            geometry, self.tr("property.x"), shape.pos.x, -1e9, 1e9, 3, 1.0,
+            lambda v: self._apply("Move shape", lambda: shape.move_to(Vec2(v, shape.pos.y))))
+        live["y"] = self._number_row(
+            geometry, self.tr("property.y"), shape.pos.y, -1e9, 1e9, 3, 1.0,
+            lambda v: self._apply("Move shape", lambda: shape.move_to(Vec2(shape.pos.x, v))))
         if shape.type not in ("point", "line", "polyline", "arc"):
             width, height = shape.width, shape.height
-            self._number_row(geometry, self.tr("property.width"), width, 0.001, 100000, 3, 1.0,
-                             lambda v: self._apply("Resize", lambda: shape.set_size(v, None)))
-            self._number_row(geometry, self.tr("property.height"), height, 0.001, 100000, 3, 1.0,
-                             lambda v: self._apply("Resize", lambda: shape.set_size(None, v)))
-        self._number_row(geometry, self.tr("property.rotation"), shape.rotation, -360, 360, 2, 1.0,
-                         lambda v: self._apply("Rotate", lambda: shape.rotate_by(v - shape.rotation)))
+            live["width"] = self._number_row(
+                geometry, self.tr("property.width"), width, 0.001, 100000, 3, 1.0,
+                lambda v: self._apply("Resize", lambda: shape.set_size(v, None)))
+            live["height"] = self._number_row(
+                geometry, self.tr("property.height"), height, 0.001, 100000, 3, 1.0,
+                lambda v: self._apply("Resize", lambda: shape.set_size(None, v)))
+        live["rotation"] = self._number_row(
+            geometry, self.tr("property.rotation"), shape.rotation, -360, 360, 2, 1.0,
+            lambda v: self._apply("Rotate", lambda: shape.rotate_by(v - shape.rotation)))
+        self._live_shape = shape
+        self._live_spins = live
         anchors = shape.anchor_catalog()
         if anchors:
             self._choice_row(

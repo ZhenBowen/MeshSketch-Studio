@@ -9,26 +9,11 @@ from PySide6.QtGui import QMouseEvent
 
 from ...core.entities import Shape
 from ...core.mathutil import Vec2
+from ..handles import HANDLE_NAMES as HANDLES
+from ..handles import handle_points
 from .base import CanvasTool
 
-HANDLES = ("tl", "tc", "tr", "ml", "mr", "bl", "bc", "br", "rot")
-
-
-def handle_points(box: tuple[float, float, float, float]) -> dict[str, Vec2]:
-    x0, y0, x1, y1 = box
-    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    height = max(y1 - y0, 1.0)
-    return {
-        "tl": Vec2(x0, y1),
-        "tc": Vec2(cx, y1),
-        "tr": Vec2(x1, y1),
-        "ml": Vec2(x0, cy),
-        "mr": Vec2(x1, cy),
-        "bl": Vec2(x0, y0),
-        "bc": Vec2(cx, y0),
-        "br": Vec2(x1, y0),
-        "rot": Vec2(cx, y1 + height * 0.12 + 6.0),
-    }
+__all__ = ["HANDLES", "ResizeTool", "RotateTool", "handle_points"]
 
 
 class ResizeTool(CanvasTool):
@@ -42,7 +27,7 @@ class ResizeTool(CanvasTool):
         self._originals: list[tuple[str, dict]] = []
 
     def enter_from_selection(self) -> None:
-        box = self.view.selection_bounds()
+        box = self.view.shape_selection_box()
         self._box = box
         self.view.set_preview(self.draw_preview)
         self.view.viewport().update()
@@ -52,19 +37,15 @@ class ResizeTool(CanvasTool):
             return None
         tol = max(self.view.pick_tolerance() * 1.5, 0.5)
         points = handle_points(self._box)
-        for name in ("rot", "tl", "tr", "bl", "br", "tc", "bc", "ml", "mr"):
+        for name in HANDLES:
             if (points[name] - point).length <= tol:
                 return name
         return None
 
     def mouse_press(self, point: Vec2, event: QMouseEvent) -> None:
         if self._box is None:
-            self.view.selection_bounds()
-            self._box = self.view.selection_bounds()
+            self._box = self.view.shape_selection_box()
         handle = self._near_handle(point)
-        if handle == "rot":
-            self.view.tools.set_tool("rotate")
-            return
         if handle is None:
             return
         self._handle = handle
@@ -119,6 +100,7 @@ class ResizeTool(CanvasTool):
             shape.rotation = restored.rotation
             shape.type = restored.type
             shape.anchor = restored.anchor
+        self.view.liveEdit.emit()
         self.view.viewport().update()
 
     def mouse_release(self, point: Vec2, event: QMouseEvent) -> None:
@@ -126,7 +108,7 @@ class ResizeTool(CanvasTool):
             return
         self._handle = None
         self.view.commit_edit("Resize")
-        self._box = self.view.selection_bounds()
+        self._box = self.view.shape_selection_box()
         self.view.viewport().update()
         self.view.tools.set_tool("select")
 
@@ -160,12 +142,8 @@ class ResizeTool(CanvasTool):
         painter.setPen(pen)
         painter.setBrush(QColor(255, 255, 255, 230))
         size = 7.0 / max(scale, 1e-9)
-        for name, point in handle_points(self._box).items():
-            if name == "rot":
-                continue
+        for _name, point in handle_points(self._box).items():
             painter.drawRect(QRectF(point.x - size / 2, point.y - size / 2, size, size))
-        rot = handle_points(self._box)["rot"]
-        painter.drawEllipse(QPointF(rot.x, rot.y), size * 0.7, size * 0.7)
 
 
 class RotateTool(CanvasTool):
@@ -184,7 +162,7 @@ class RotateTool(CanvasTool):
         if not shapes:
             self.view.statusMessage.emit(self.view.tr("Select a shape first"))
             return
-        box = self.view.selection_bounds()
+        box = self.view.shape_selection_box()
         if box is None:
             return
         self._center = Vec2((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
@@ -198,9 +176,11 @@ class RotateTool(CanvasTool):
             return
         angle = math.degrees(math.atan2(point.y - self._center.y, point.x - self._center.x))
         delta = angle - self._start_angle
-        if self.view.settings.get("snap_enabled", True):
+        # Free rotation by default; Shift snaps to the angle step.
+        if event is not None and self.shift(event):
             step = float(self.view.settings.get("snap_angle_deg", 15.0))
-            delta = round(delta / step) * step
+            if step > 0:
+                delta = round(delta / step) * step
         document = self.document
         if document is None:
             return
@@ -212,6 +192,7 @@ class RotateTool(CanvasTool):
             restored.rotate_by(delta, self._center)
             shape.pos = restored.pos
             shape.rotation = restored.rotation
+        self.view.liveEdit.emit()
         self.view.viewport().update()
 
     def mouse_release(self, point: Vec2, event: QMouseEvent) -> None:

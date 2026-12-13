@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+### Fixes from the 2026-12-14 review (selection and rotation)
+
+- **A selected shape is no longer tinted.** Selecting used to paint a
+  translucent layer over the shape and its outline. The shape is now left
+  exactly as it is; the dashed frame, its handles and the corner coordinates
+  show that it is selected. Grid elements keep their blue mark, and hovering
+  still tints.
+- **The rotate handle on the canvas could not be grabbed.** It was drawn 8 px
+  above the shape, while the click test looked 12 % of the height plus 6 mm
+  above it. Drawing and hit testing now share one geometry
+  (`canvas/handles.py`), and the handle is a round button with a rotate icon.
+  Several selected shapes get one frame and one button.
+- **The angle in the properties panel follows a rotation on the canvas while
+  the mouse is still down** (and so do position and size while moving or
+  resizing); it used to change only after release.
+- Rotation is free by default and snaps to 15° while Shift is held; it used
+  to snap to 15° whenever snapping was on.
+
+### Tests
+
+- 218 passing (was 214): no tint on a selected shape, frame and grid mark
+  still drawn, rotate button starts a rotation, angle field follows during
+  the drag, one undo step on release, Shift snaps, one frame for a
+  multi-selection.
+
 ### Fixes from the 2026-12-14 review (project tree)
 
 - **A new mesh appeared level with its category.** Meshes and manual highlight

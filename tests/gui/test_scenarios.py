@@ -574,7 +574,7 @@ def test_flow_l_objects_hang_under_their_category(window) -> None:
 # ---------------------------------------------------------------------------
 # Flow M: a shape can be put above a highlight
 # ---------------------------------------------------------------------------
-def _cell_image(window, mesh, i: int, j: int):
+def _cell_image(window, mesh, i: int, j: int, selection: bool = False):
     """A 40 x 40 mm rendering around one cell, one pixel per millimetre."""
     from PySide6.QtCore import QRectF
     from PySide6.QtGui import QColor, QImage, QPainter
@@ -587,8 +587,10 @@ def _cell_image(window, mesh, i: int, j: int):
         # the cell centre lands on the centre pixel
         painter.translate(20 - centre.x, 20 - centre.y)
         rect = QRectF(centre.x - 20, centre.y - 20, 40, 40)
-        window.view.renderer.draw(painter, rect, scale=1.0, export_mode=True,
-                                  include_highlights=True, include_selection=False)
+        # the selection overlay is only painted outside export mode
+        window.view.renderer.draw(painter, rect, scale=1.0, export_mode=not selection,
+                                  include_highlights=True, include_selection=selection,
+                                  draw_handles=selection)
     finally:
         painter.end()
     return image
@@ -872,3 +874,151 @@ def test_flow_r_stack_command_on_another_layout_is_ignored(window, monkeypatch) 
     assert window.view.undo_stack.count == steps
     assert second.stack_order() == second.stack_order()
     assert second.stack == []
+
+
+# ---------------------------------------------------------------------------
+# Flow S: selecting a shape frames it and leaves the shape itself alone
+# ---------------------------------------------------------------------------
+def test_flow_s_selecting_a_shape_leaves_it_untouched(window) -> None:
+    window._new_mesh()
+    layout = window.view.document
+    mesh = layout.meshes[0]
+    shape = draw_rect(window, Vec2(40, 40), Vec2(140, 100))
+    shape.style.fill_enabled = True
+    shape.style.fill_color = "#00FF00"
+    shape.style.fill_opacity = 1.0
+    window._on_highlight_group_selected("")
+
+    # 1. the inside of the rectangle is the same colour selected or not
+    window.view.clear_selection()
+    plain = _cell_image(window, mesh, 3, 3, selection=True)
+    window.view.set_selection({Ref.shape(shape.id)})
+    selected = _cell_image(window, mesh, 3, 3, selection=True)
+    assert plain.pixelColor(20, 20).name() == "#00ff00"
+    assert selected.pixelColor(20, 20).name() == "#00ff00"
+    assert _count_pixels(selected, "#2F80ED", tolerance=30) == 0, "no tint inside the shape"
+
+    # 2. the frame is drawn: the top edge of the rectangle crosses this view
+    #    10 mm above the centre of cell (3, 4).  The frame is a thin dashed
+    #    line, so it is found by comparing with the same view unselected.
+    window.view.clear_selection()
+    plain_frame = _cell_image(window, mesh, 3, 4, selection=True)
+    window.view.set_selection({Ref.shape(shape.id)})
+    frame = _cell_image(window, mesh, 3, 4, selection=True)
+    differing = sum(
+        1 for y in range(41) for x in range(41)
+        if frame.pixelColor(x, y) != plain_frame.pixelColor(x, y)
+    )
+    assert differing > 20, "the frame is missing"
+    # ... and the rectangle itself, at the centre of this view, is untouched
+    assert frame.pixelColor(20, 20).name() == "#00ff00"
+    assert frame.pixelColor(20, 20) == plain_frame.pixelColor(20, 20)
+
+    # 3. a selected grid node still gets its blue mark
+    window.view.set_selection({Ref.node(mesh.id, 4, 4)})
+    node_image = _cell_image(window, mesh, 3, 3, selection=True)
+    assert _count_pixels(node_image, "#2F80ED", tolerance=60) > 0
+
+
+# ---------------------------------------------------------------------------
+# Flow T: the rotate button on the canvas, with the angle field following
+# ---------------------------------------------------------------------------
+def _mouse(window, kind, world: Vec2, buttons, modifiers=Qt.KeyboardModifier.NoModifier) -> None:
+    view = window.view
+    pos = view.mapFromScene(QPointF(world.x, world.y))
+    event = QMouseEvent(kind, QPointF(pos), QPointF(view.viewport().mapToGlobal(pos)),
+                        Qt.MouseButton.LeftButton, buttons, modifiers)
+    QApplication.sendEvent(view.viewport(), event)
+
+
+def test_flow_t_rotate_button_turns_the_shape_and_the_angle_follows(window) -> None:
+    from meshsketch_studio.canvas.handles import rotate_button_center
+    from meshsketch_studio.core.mathutil import rotate
+
+    window._new_mesh()
+    shape = draw_rect(window, Vec2(40, 40), Vec2(140, 100))
+    assert window.view.selection == {Ref.shape(shape.id)}
+    view = window.view
+    box = view.shape_selection_box()
+    centre = Vec2((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+    button = rotate_button_center(box, view.pixels_per_mm)
+    spin = window.properties_panel._live_spins["rotation"]
+    assert spin.value() == pytest.approx(0.0)
+    steps = view.undo_stack.count
+
+    # 1. pressing the button starts a rotation
+    _mouse(window, QEvent.Type.MouseButtonPress, button, Qt.MouseButton.LeftButton)
+    assert view.tools.active_name == "rotate"
+
+    # 2. dragging it 30 degrees clockwise turns the shape, and the angle
+    #    field in the properties panel follows while the mouse is still down
+    _mouse(window, QEvent.Type.MouseMove, centre + rotate(button - centre, -30.0),
+           Qt.MouseButton.LeftButton)
+    assert shape.rotation == pytest.approx(330.0, abs=5.0)
+    assert spin.value() == pytest.approx(shape.rotation, abs=0.01)
+    assert view.undo_stack.count == steps, "nothing is committed until release"
+
+    # 3. releasing commits one step; undo puts it back
+    _mouse(window, QEvent.Type.MouseButtonRelease, centre + rotate(button - centre, -30.0),
+           Qt.MouseButton.NoButton)
+    assert view.tools.active_name == "select"
+    assert view.undo_stack.count == steps + 1
+    window._undo()
+    assert window.view.document.shapes[0].rotation == pytest.approx(0.0)
+
+
+def test_flow_t_shift_snaps_the_rotation_to_the_angle_step(window) -> None:
+    from meshsketch_studio.canvas.handles import rotate_button_center
+    from meshsketch_studio.core.mathutil import rotate
+
+    window._new_mesh()
+    shape = draw_rect(window, Vec2(40, 40), Vec2(140, 100))
+    view = window.view
+    box = view.shape_selection_box()
+    centre = Vec2((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+    button = rotate_button_center(box, view.pixels_per_mm)
+
+    # without Shift the turn is free
+    _mouse(window, QEvent.Type.MouseButtonPress, button, Qt.MouseButton.LeftButton)
+    _mouse(window, QEvent.Type.MouseMove, centre + rotate(button - centre, -20.0),
+           Qt.MouseButton.LeftButton)
+    assert shape.rotation == pytest.approx(340.0, abs=5.0)
+    _mouse(window, QEvent.Type.MouseButtonRelease, centre + rotate(button - centre, -20.0),
+           Qt.MouseButton.NoButton)
+    assert shape.rotation == pytest.approx(340.0, abs=5.0), "free rotation is not rounded"
+
+    # with Shift it lands on a multiple of 15 degrees
+    box = view.shape_selection_box()
+    centre = Vec2((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+    button = rotate_button_center(box, view.pixels_per_mm)
+    before = shape.rotation
+    _mouse(window, QEvent.Type.MouseButtonPress, button, Qt.MouseButton.LeftButton,
+           Qt.KeyboardModifier.ShiftModifier)
+    _mouse(window, QEvent.Type.MouseMove, centre + rotate(button - centre, -20.0),
+           Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier)
+    _mouse(window, QEvent.Type.MouseButtonRelease, centre + rotate(button - centre, -20.0),
+           Qt.MouseButton.NoButton, Qt.KeyboardModifier.ShiftModifier)
+    assert (shape.rotation - before) % 15.0 == pytest.approx(0.0, abs=1e-6)
+
+
+def test_flow_t_one_frame_and_one_rotate_button_for_several_shapes(window) -> None:
+    from meshsketch_studio.canvas.handles import rotate_button_center
+    from meshsketch_studio.core.mathutil import rotate
+
+    window._new_mesh()
+    first = draw_rect(window, Vec2(40, 40), Vec2(100, 80))
+    second = draw_rect(window, Vec2(200, 200), Vec2(260, 240))
+    view = window.view
+    view.set_selection({Ref.shape(first.id), Ref.shape(second.id)})
+    box = view.shape_selection_box()
+    assert box == pytest.approx((40.0, 40.0, 260.0, 240.0))
+    centre = Vec2((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+    button = rotate_button_center(box, view.pixels_per_mm)
+
+    _mouse(window, QEvent.Type.MouseButtonPress, button, Qt.MouseButton.LeftButton)
+    _mouse(window, QEvent.Type.MouseMove, centre + rotate(button - centre, 90.0),
+           Qt.MouseButton.LeftButton)
+    _mouse(window, QEvent.Type.MouseButtonRelease, centre + rotate(button - centre, 90.0),
+           Qt.MouseButton.NoButton)
+    assert first.rotation == pytest.approx(90.0, abs=5.0)
+    assert second.rotation == pytest.approx(90.0, abs=5.0)

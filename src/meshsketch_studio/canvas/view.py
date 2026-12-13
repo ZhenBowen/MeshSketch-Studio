@@ -26,6 +26,9 @@ class CanvasView(QGraphicsView):
     zoomChanged = Signal(float)
     mouseWorldMoved = Signal(float, float)
     statusMessage = Signal(str)
+    # Raised while a drag changes the selected objects (move, resize, rotate),
+    # so panels can follow without a full rebuild.
+    liveEdit = Signal()
 
     SCENE_RECT = QRectF(-5000, -5000, 20000, 15000)
 
@@ -373,6 +376,12 @@ class CanvasView(QGraphicsView):
         self.setTransform(QTransform(scale, 0.0, 0.0, -scale, 0.0, 0.0))
         self.centerOn(QPointF(x + width / 2.0, y + height / 2.0))
         self.zoomChanged.emit(self.pixels_per_mm)
+
+    def shape_selection_box(self) -> tuple[float, float, float, float] | None:
+        """The frame drawn around the selected shapes and used by their handles."""
+        from .handles import selection_box
+
+        return selection_box(self.selected_shapes())
 
     def zoom_to_selection(self) -> None:
         box = self.selection_bounds()

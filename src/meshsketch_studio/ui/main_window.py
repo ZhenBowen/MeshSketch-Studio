@@ -99,6 +99,7 @@ class MainWindow(ActionsMixin, DocumentMixin, EditMixin, HighlightMixin,
         self.view.documentChanged.connect(self._on_document_changed)
         self.view.documentReplaced.connect(self._refresh_all)
         self.view.selectionChanged.connect(self._on_selection_changed)
+        self.view.liveEdit.connect(self.properties_panel.sync_live_values)
         self.view.zoomChanged.connect(self._update_zoom_label)
         self.view.mouseWorldMoved.connect(self._update_coordinates)
         self.view.statusMessage.connect(lambda msg: self.statusBar().showMessage(msg, 4000))

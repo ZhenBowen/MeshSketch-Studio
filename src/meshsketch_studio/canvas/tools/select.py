@@ -89,21 +89,35 @@ class SelectTool(CanvasTool):
 
     # -- events -------------------------------------------------------
     def _begin_handle_drag(self, point: Vec2, tolerance: float) -> bool:
-        """Turn a press on a selection handle into resize/rotate."""
-        bounds = self.view.selection_bounds()
-        if bounds is None or not any(r.kind == "shape" for r in self.view.selection):
-            return False
-        from .transform import handle_points
+        """Turn a press on the rotate button or a resize handle into a drag."""
+        from ..handles import (
+            ROTATE_BUTTON_RADIUS_PX,
+            handle_points,
+            rotate_button_center,
+        )
 
-        for name, handle in handle_points(bounds).items():
+        box = self.view.shape_selection_box()
+        if box is None:
+            return False
+        scale = max(self.view.pixels_per_mm, 1e-9)
+        # The rotate button first: it sits above the frame and is the larger
+        # target, so a press that reaches it must not be taken as a resize.
+        button = rotate_button_center(box, scale)
+        reach_px = max(ROTATE_BUTTON_RADIUS_PX + 3.0, tolerance * 1.6 * scale)
+        if (button - point).length <= reach_px / scale:
+            self._start_tool_drag("rotate", point)
+            return True
+        for _name, handle in handle_points(box).items():
             if (handle - point).length <= tolerance * 1.6:
-                tool_name = "rotate" if name == "rot" else "resize"
-                self.view.tools.set_tool(tool_name)
-                tool = self.view.tools.active_tool
-                if tool is not None:
-                    tool.mouse_press(point, None)
+                self._start_tool_drag("resize", point)
                 return True
         return False
+
+    def _start_tool_drag(self, tool_name: str, point: Vec2) -> None:
+        self.view.tools.set_tool(tool_name)
+        tool = self.view.tools.active_tool
+        if tool is not None:
+            tool.mouse_press(point, None)
 
     def mouse_press(self, point: Vec2, event: QMouseEvent) -> None:
         document = self.document
@@ -164,6 +178,7 @@ class SelectTool(CanvasTool):
         if self._moving and self._start is not None:
             dx, dy = self._delta_for(point, event)
             self._apply_delta(dx, dy)
+            self.view.liveEdit.emit()
             self.view.viewport().update()
             return
         if self._banding and self._start is not None:
