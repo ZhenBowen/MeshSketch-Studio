@@ -128,6 +128,7 @@ class ResizeTool(CanvasTool):
                     shape.rotation = restored.rotation
                     shape.type = restored.type
                     shape.anchor = restored.anchor
+            self.view.liveEdit.emit()
             return True
         return False
 
@@ -207,6 +208,18 @@ class RotateTool(CanvasTool):
         if self._active:
             self._active = False
             self.view.cancel_edit()
+            # The shapes were changed in place while dragging, so they have
+            # to be put back from the copies taken at the start.
+            document = self.document
+            if document is not None:
+                for shape_id, data in self._originals:
+                    shape = document.shape(shape_id)
+                    if shape is None:
+                        continue
+                    restored = Shape.from_dict(data)
+                    shape.pos = restored.pos
+                    shape.rotation = restored.rotation
+            self.view.liveEdit.emit()
         return was
 
     def draw_preview(self, painter, scale: float) -> None:

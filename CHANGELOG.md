@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Found by walking the flows again (2026-12-14)
+
+- **Opening a project showed the wrong layout.** With something already on the
+  canvas, `文件 → 打开` (and `文件 → 新建`) attached the old layout to the newly
+  opened project and made it the active one, so the canvas did not change to
+  the opened file; from a freshly started window it showed the empty project
+  instead. Found by a whole-session flow: draw, highlight, rotate, restack,
+  recolour, save, reopen in a second window.
+- **Escape during a canvas rotation left the shape rotated** with no undo
+  step. The shape is put back now and the properties panel re-synced.
+
+### Tests
+
+- 236 passing (was 233): the whole session end to end, the rotate button on a
+  rotated shape and on a point, Escape during a rotation, and opening a
+  project from a window that already shows another one.
+
 ### Fixes from the 2026-12-14 review (properties panel)
 
 - **A section no longer closes itself.** Ticking a box inside 填充 (or any

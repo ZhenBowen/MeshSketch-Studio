@@ -338,15 +338,19 @@ class DocumentMixin:
         except Exception:  # noqa: BLE001 - autosave must never crash the app
             log.exception("Autosave failed")
     def _sync_layout(self) -> None:
-        """Keep the project's layout list pointing at the canvas document (undo swaps it)."""
+        """Keep the project's layout list pointing at the canvas document (undo swaps it).
+
+        A document that is not one of this project's layouts is left alone.
+        That happens for a moment while a project is being replaced (the new
+        project is set before the canvas is switched to it), and the document
+        on the canvas then still belongs to the previous project.
+        """
         if self.project is None or self.view.document is None:
             return
         current = self.view.document
-        self.view.capture_camera()
         for index, layout in enumerate(self.project.layouts):
             if layout.id == current.id:
+                self.view.capture_camera()
                 self.project.layouts[index] = current
                 self.project.active_layout_id = current.id
                 return
-        self.project.layouts.append(current)
-        self.project.active_layout_id = current.id

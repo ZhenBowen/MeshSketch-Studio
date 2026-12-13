@@ -1222,3 +1222,218 @@ def test_flow_x_sections_stay_as_the_user_left_them(window) -> None:
     mesh.style.line_width = 0.3
     window.view.commit_edit("Mesh style")
     assert sections()[closed] is True
+
+
+# ---------------------------------------------------------------------------
+# Flow Y: one whole session, the way the user would do it
+# ---------------------------------------------------------------------------
+def test_flow_y_a_whole_session(window, tmp_path, monkeypatch) -> None:
+    from PySide6.QtWidgets import QDialog, QFormLayout
+
+    from meshsketch_studio.canvas.handles import rotate_button_center
+    from meshsketch_studio.core.mathutil import rotate
+    from meshsketch_studio.ui.dialogs.color_dialog import ColorDialog
+    from meshsketch_studio.ui.panels.project_panel import ROLE_ID
+
+    monkeypatch.setattr("meshsketch_studio.ui.window.document.recent_file",
+                        lambda: tmp_path / "recent.json")
+    view = window.view
+
+    # 1. toolbar: new mesh; it lands under 网格
+    window._new_mesh()
+    layout = view.document
+    mesh = layout.meshes[0]
+    tree = window.project_panel.tree
+
+    def category(key: str):
+        root = tree.topLevelItem(0)
+        return next(root.child(i) for i in range(root.childCount())
+                    if str(root.child(i).data(0, ROLE_ID)) == key)
+
+    assert [category("meshes").child(i).text(0) for i in range(category("meshes").childCount())] == ["网格"]
+
+    # 2. draw a rectangle and a circle
+    rect = draw_rect(window, Vec2(40, 40), Vec2(140, 100))
+    window._on_category_action("new_shape", "circle")
+    _mouse(window, QEvent.Type.MouseButtonPress, Vec2(260, 150), Qt.MouseButton.LeftButton)
+    _mouse(window, QEvent.Type.MouseMove, Vec2(300, 150), Qt.MouseButton.LeftButton)
+    _mouse(window, QEvent.Type.MouseButtonRelease, Vec2(300, 150), Qt.MouseButton.NoButton)
+    circle = view.document.shapes[1]
+    assert circle.name == "Circle"
+    assert [category("components").child(i).text(0) for i in range(2)] == ["矩形", "圆"]
+
+    # 3. right-click the rectangle > new highlight group: orange, under the rectangle
+    window._on_shape_action("new_highlight", rect.id)
+    window._on_highlight_group_selected("")
+    owned = next(g for g in view.document.highlights if g.kind == "shape")
+    assert owned.color == "#FF7700"
+    assert category("components").child(0).child(0).text(0) == "高亮：矩形"
+
+    # 4. rotate the rectangle with the canvas button; the angle follows
+    view.set_selection({Ref.shape(rect.id)})
+    box = view.shape_selection_box()
+    centre = Vec2((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+    button = rotate_button_center(box, view.pixels_per_mm)
+    _mouse(window, QEvent.Type.MouseButtonPress, button, Qt.MouseButton.LeftButton)
+    _mouse(window, QEvent.Type.MouseMove, centre + rotate(button - centre, 45.0), Qt.MouseButton.LeftButton)
+    spin = window.properties_panel._live_spins["rotation"]
+    assert spin.value() == pytest.approx(rect.rotation, abs=0.01)
+    _mouse(window, QEvent.Type.MouseButtonRelease, centre + rotate(button - centre, 45.0),
+           Qt.MouseButton.NoButton)
+    assert rect.rotation == pytest.approx(45.0, abs=5.0)
+
+    # 5. bring the circle to the front from the tree
+    window.project_panel.stackAction.emit("top", f"shape:{circle.id}")
+    assert view.document.stack_order()[-1] == f"shape:{circle.id}"
+
+    # 6. colours: the rectangle's line from the properties panel, then the
+    #    highlight from the tree; both are remembered for the next time
+    choices = iter(["#E64B35", "#00A087"])
+
+    def accept(dialog: ColorDialog) -> int:
+        dialog.select(next(choices))
+        dialog.accept()
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ColorDialog, "exec", accept)
+    panel = window.properties_panel
+    panel._colour_row(QFormLayout(), "线框", lambda: rect.style.stroke_color,
+                      lambda colour: setattr(rect.style, "stroke_color", colour)).click()
+    window._on_highlight_action("colour", owned.id)
+    assert rect.style.stroke_color == "#E64B35"
+    assert owned.color == "#00A087"
+    assert window.settings.get("colors.recent") == ["#00A087", "#E64B35"]
+
+    # 7. save, and look at it again in a new window with the same settings
+    path = tmp_path / "session.msketch"
+    window.current_path = path
+    window._save()
+    window.view.mark_saved()
+    window.close()
+
+    second = MainWindow(window.settings, Translator("zh"))
+    second.resize(1400, 900)
+    second.show()
+    assert second.settings.get("colors.recent") == ["#00A087", "#E64B35"]
+    second._open_project_at(path)
+    reopened = second.view.document
+    # the opened project, not the empty one the window started with
+    assert len(second.project.layouts) == 1
+    assert reopened is second.project.active_layout
+    assert reopened.shapes[0].rotation == pytest.approx(45.0, abs=5.0)
+    assert reopened.shapes[0].style.stroke_color == "#E64B35"
+    assert reopened.shapes[0].style.fill_enabled is False
+    assert reopened.shapes[1].name == "Circle"
+    assert reopened.stack_order()[-1] == f"shape:{reopened.shapes[1].id}"
+    assert next(g for g in reopened.highlights if g.kind == "shape").color == "#00A087"
+    assert reopened.meshes[0].style.line_style == "dash"
+
+    # 8. the same project in English
+    second.translator.set_language("en")
+    second.retranslate()
+    root = second.project_panel.tree.topLevelItem(0)
+    assert root.text(0) == "Layout 1"
+    second.view.mark_saved()
+    second.close()
+
+
+# ---------------------------------------------------------------------------
+# Flow Z: the rotate button in awkward cases
+# ---------------------------------------------------------------------------
+def test_flow_z_rotate_button_edge_cases(window) -> None:
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QKeyEvent
+
+    from meshsketch_studio.canvas.handles import rotate_button_center
+    from meshsketch_studio.core.mathutil import rotate
+
+    window._new_mesh()
+    view = window.view
+    shape = draw_rect(window, Vec2(40, 40), Vec2(140, 100))
+    shape.rotate_by(30.0)
+    view.viewport().update()
+
+    def grab_and_turn(degrees: float, release: bool = True) -> None:
+        box = view.shape_selection_box()
+        centre = Vec2((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+        button = rotate_button_center(box, view.pixels_per_mm)
+        _mouse(window, QEvent.Type.MouseButtonPress, button, Qt.MouseButton.LeftButton)
+        _mouse(window, QEvent.Type.MouseMove, centre + rotate(button - centre, degrees),
+               Qt.MouseButton.LeftButton)
+        if release:
+            _mouse(window, QEvent.Type.MouseButtonRelease, centre + rotate(button - centre, degrees),
+                   Qt.MouseButton.NoButton)
+
+    # 1. an already rotated shape: the frame is its bounding box, and the
+    #    rotation adds up
+    grab_and_turn(30.0)
+    assert shape.rotation == pytest.approx(60.0, abs=6.0)
+
+    # 2. Escape during a rotation puts the shape back and records nothing
+    steps = view.undo_stack.count
+    before = (shape.pos.x, shape.pos.y, shape.rotation)
+    grab_and_turn(40.0, release=False)
+    assert shape.rotation != pytest.approx(before[2], abs=1.0)
+    view.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape,
+                                 Qt.KeyboardModifier.NoModifier))
+    assert (shape.pos.x, shape.pos.y, shape.rotation) == pytest.approx(before)
+    assert view.undo_stack.count == steps
+    assert view.tools.active_name == "select"
+
+    # 3. a press that misses the button and the handles moves the shape as usual
+    box = view.shape_selection_box()
+    inside = Vec2((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+    pos_before = (shape.pos.x, shape.pos.y)
+    _mouse(window, QEvent.Type.MouseButtonPress, inside, Qt.MouseButton.LeftButton)
+    assert view.tools.active_name == "select"
+    _mouse(window, QEvent.Type.MouseMove, inside + Vec2(10, 0), Qt.MouseButton.LeftButton)
+    _mouse(window, QEvent.Type.MouseButtonRelease, inside + Vec2(10, 0), Qt.MouseButton.NoButton)
+    assert shape.pos.x == pytest.approx(pos_before[0] + 10, abs=1.0)
+
+    # 4. a point has a zero-sized frame, and its button still works
+    point = Shape.from_point(Vec2(300, 200))
+    view.document.add_shape(point)
+    view.set_selection({Ref.shape(point.id)})
+    grab_and_turn(90.0)
+    assert point.rotation == pytest.approx(90.0, abs=6.0)
+
+
+def test_flow_z_opening_a_project_shows_that_project(window, tmp_path, monkeypatch) -> None:
+    """File > Open must replace what is on the canvas, not keep the old layout."""
+    monkeypatch.setattr("meshsketch_studio.ui.window.document.recent_file",
+                        lambda: tmp_path / "recent.json")
+    window._new_mesh()
+    layout = window.view.document
+    draw_rect(window, Vec2(40, 40), Vec2(140, 100))
+    window._on_category_action("new_highlight", "")
+    path = tmp_path / "figure.msketch"
+    window.current_path = path
+    window._save()
+
+    # a second window that already shows something else
+    second = MainWindow(window.settings, Translator("zh"))
+    second.resize(1400, 900)
+    second.show()
+    second._new_mesh()
+    second._new_mesh()
+    assert len(second.view.document.meshes) == 2
+
+    second._open_project_at(path)
+    assert len(second.project.layouts) == 1
+    assert second.view.document is second.project.active_layout
+    assert len(second.view.document.meshes) == 1
+    assert len(second.view.document.shapes) == 1
+    assert len(second.view.document.highlights) == 1
+    second.view.mark_saved()
+    second.close()
+
+    # and File > New gives an empty project
+    third = MainWindow(window.settings, Translator("zh"))
+    third._new_mesh()
+    third.view.mark_saved()           # so File > New does not ask about saving
+    third._new_project()
+    assert len(third.project.layouts) == 1
+    assert third.view.document.meshes == []
+    assert third.view.document is third.project.active_layout
+    third.view.mark_saved()
+    third.close()
