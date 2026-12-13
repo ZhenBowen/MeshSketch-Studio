@@ -1437,3 +1437,34 @@ def test_flow_z_opening_a_project_shows_that_project(window, tmp_path, monkeypat
     assert third.view.document is third.project.active_layout
     third.view.mark_saved()
     third.close()
+
+
+def test_flow_u_leaving_the_name_field_alone_changes_nothing(window) -> None:
+    """The name field shows the translated default; tabbing through it is not a rename."""
+    from PySide6.QtWidgets import QFormLayout, QLineEdit
+
+    window._new_mesh()
+    mesh = window.view.document.meshes[0]
+    panel = window.properties_panel
+    steps = window.view.undo_stack.count
+
+    def name_field():
+        for form in panel._content.findChildren(QFormLayout):
+            for row in range(form.rowCount()):
+                label = form.itemAt(row, QFormLayout.ItemRole.LabelRole)
+                widget = label.widget() if label is not None else None
+                if widget is not None and widget.text() == window.tr("property.name"):
+                    return form.itemAt(row, QFormLayout.ItemRole.FieldRole).widget()
+        raise AssertionError("no name row")
+
+    field = name_field()
+    assert isinstance(field, QLineEdit)
+    assert field.text() == "网格"                 # shown in the current language
+    field.editingFinished.emit()                  # focus left without a change
+    assert mesh.name == "Mesh"
+    assert window.view.undo_stack.count == steps
+
+    field.setText("安装平板")
+    field.editingFinished.emit()
+    assert mesh.name == "安装平板"
+    assert window.view.undo_stack.count == steps + 1

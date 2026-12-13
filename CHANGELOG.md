@@ -12,12 +12,16 @@
   recolour, save, reopen in a second window.
 - **Escape during a canvas rotation left the shape rotated** with no undo
   step. The shape is put back now and the properties panel re-synced.
+- **Leaving a name field without changing it renamed the object.** The field
+  shows the default name in the current language, and that translation was
+  written back as the name. A text field is only applied when its content
+  really changed.
 
 ### Tests
 
-- 236 passing (was 233): the whole session end to end, the rotate button on a
-  rotated shape and on a point, Escape during a rotation, and opening a
-  project from a window that already shows another one.
+- 237 passing (was 233): the whole session end to end, the rotate button on a
+  rotated shape and on a point, Escape during a rotation, opening a project
+  from a window that already shows another one, and the name field.
 
 ### Fixes from the 2026-12-14 review (properties panel)
 

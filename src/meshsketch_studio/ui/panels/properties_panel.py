@@ -133,8 +133,7 @@ class PropertiesPanel(QDockWidget):
 
         settings = self._section(parent, outer, self.tr("property.section.geometry"))
         self._text_row(settings, self.tr("property.highlight_name"), shown,
-                       lambda text: self._apply("Rename highlight group",
-                                                lambda: setattr(group, "name", text or group.name)))
+                       lambda text: self._rename(group, text, "Rename highlight group"))
         self._colour_row(settings, self.tr("property.highlight_colour"),
                          lambda: group.color,
                          lambda c: self._apply("Highlight colour",
@@ -218,6 +217,17 @@ class PropertiesPanel(QDockWidget):
         mutate()
         self.view.commit_edit(label)
         self.view.viewport().update()
+
+    def _rename(self, obj, text: str, label: str) -> None:
+        """Rename *obj* to what the user typed, if that is a real change.
+
+        The name field shows the name in the current language, which for a
+        default name differs from what is stored.  Merely leaving the field
+        must not write the translation into the file or add an undo step.
+        """
+        if not text or text == obj.name:
+            return
+        self._apply(label, lambda: setattr(obj, "name", text))
 
     def _regenerate(self, mesh: Mesh, nx: int, ny: int,
                     dx: float | None = None, dy: float | None = None) -> None:
@@ -310,7 +320,16 @@ class PropertiesPanel(QDockWidget):
 
     def _text_row(self, form: QFormLayout, label: str, value: str, apply) -> QLineEdit:
         edit = QLineEdit(str(value), self._content)
-        edit.editingFinished.connect(lambda: apply(edit.text()))
+        shown = str(value)
+
+        def on_finished() -> None:
+            # Leaving the field without changing it is not an edit.  The name
+            # fields show a translated default that differs from what is
+            # stored, and that must not be written back as a rename.
+            if edit.text() != shown:
+                apply(edit.text())
+
+        edit.editingFinished.connect(on_finished)
         form.addRow(label, edit)
         return edit
 
@@ -382,7 +401,7 @@ class PropertiesPanel(QDockWidget):
 
         geometry = self._section(parent, outer, self.tr("property.section.geometry"))
         self._text_row(geometry, self.tr("property.name"), display_name(self.tr, mesh.name),
-                       lambda text: self._apply("Rename", lambda: setattr(mesh, "name", text or mesh.name)))
+                       lambda text: self._rename(mesh, text, "Rename"))
         self._int_row(geometry, self.tr("property.nx"), mesh.nx, 1, 1000,
                       lambda v: self._regenerate(mesh, v, mesh.ny))
         self._int_row(geometry, self.tr("property.ny"), mesh.ny, 1, 1000,
@@ -528,7 +547,7 @@ class PropertiesPanel(QDockWidget):
 
         geometry = self._section(parent, outer, self.tr("property.section.geometry"))
         self._text_row(geometry, self.tr("property.name"), display_name(self.tr, shape.name),
-                       lambda text: self._apply("Rename", lambda: setattr(shape, "name", text or shape.name)))
+                       lambda text: self._rename(shape, text, "Rename"))
         live: dict[str, QDoubleSpinBox] = {}
         live["x"] = self._number_row(
             geometry, self.tr("property.x"), shape.pos.x, -1e9, 1e9, 3, 1.0,
